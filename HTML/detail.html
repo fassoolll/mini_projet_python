@@ -1,0 +1,98 @@
+{# =====================================================================
+   PAGE FICHE DÉTAILLÉE : detail.html  —  adresse : /titre/<id>
+   Toutes les infos d'un titre : affiche, résumé, note, durée, acteurs,
+   plateformes (TMDB), et les boutons Je le regarde / Remettre,
+   Bande-annonce et Supprimer.
+   Variables reçues (route detail) : titre, infos (dictionnaire TMDB ou None), type_
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}{{ titre.titre }} · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+<a href="{{ url_for('catalogue', type_=titre.type, genre=titre.genre) }}" class="retour">← Retour à {{ titre.genre }}</a>
+
+<section class="fiche">
+    {# Affiche : celle de la base, sinon celle trouvée sur TMDB, sinon la grande lettre #}
+    {% set affiche = titre.affiche or (infos.affiche if infos) %}
+    {% if affiche %}
+        <img src="{{ affiche }}" alt="Affiche de {{ titre.titre }}" class="fiche__affiche">
+    {% else %}
+        <div class="fiche__affiche affiche-vide">{{ titre.titre[0] }}</div>
+    {% endif %}
+
+    <div class="fiche__texte">
+        <p class="surtitre">{{ 'Film' if titre.type == 'film' else 'Série' }} · {{ titre.genre }}</p>
+        <h1>{{ titre.titre }}</h1>
+
+        <p class="fiche__details">
+            {% if titre.annee %}<span>{{ titre.annee }}</span>{% endif %}
+            {% if infos and infos.duree %}<span>{{ infos.duree // 60 }} h {{ '%02d' % (infos.duree % 60) }}</span>{% endif %}
+            {% if infos and infos.saisons %}<span>{{ infos.saisons }} saison{{ 's' if infos.saisons > 1 }} · {{ infos.episodes }} épisodes</span>{% endif %}
+            {% if infos and infos.nb_votes %}<span class="note">★ {{ infos.note }}/10</span>{% endif %}
+            {% if titre.vu %}<span class="badge badge-vu">Déjà vu</span>{% endif %}
+        </p>
+
+        {% if infos %}
+            <p class="fiche__synopsis">{{ infos.synopsis }}</p>
+
+            <dl class="fiche__infos">
+                {% if infos.realisation %}
+                    <dt>{{ 'Réalisation' if titre.type == 'film' else 'Création' }}</dt>
+                    <dd>{{ infos.realisation | join(', ') }}</dd>
+                {% endif %}
+                {% if infos.acteurs %}
+                    <dt>Avec</dt>
+                    <dd>{{ infos.acteurs | join(', ') }}</dd>
+                {% endif %}
+                {% if infos.genres %}
+                    <dt>Genres</dt>
+                    <dd>{{ infos.genres | join(', ') }}</dd>
+                {% endif %}
+            </dl>
+
+            {% if infos.plateformes %}
+                <p class="fiche__label">Disponible en streaming sur</p>
+                <div class="plateformes">
+                    {% for p in infos.plateformes %}
+                        <img src="{{ p.logo }}" alt="{{ p.nom }}" title="{{ p.nom }}">
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p class="astuce">Pas disponible en abonnement streaming en France pour le moment.</p>
+            {% endif %}
+        {% else %}
+            <p class="astuce">Impossible de récupérer les infos sur TMDB (connexion ou clé API).</p>
+        {% endif %}
+
+        <div class="boutons fiche__boutons">
+            {% if titre.vu %}
+                <form method="post" action="{{ url_for('remettre', id=titre.id) }}">
+                    <input type="hidden" name="retour" value="detail">
+                    <button class="btn btn-secondaire">↺ Remettre dans la liste</button>
+                </form>
+            {% else %}
+                <form method="post" action="{{ url_for('marquer_vu', id=titre.id) }}">
+                    <input type="hidden" name="retour" value="detail">
+                    <button class="btn btn-principal">✓ Je le regarde</button>
+                </form>
+            {% endif %}
+
+            {% if infos and infos.bande_annonce %}
+                <a href="{{ infos.bande_annonce }}" target="_blank" rel="noopener" class="btn btn-secondaire">▶ Bande-annonce</a>
+            {% endif %}
+
+            {# Le navigateur demande confirmation avant la suppression définitive #}
+            <form method="post" action="{{ url_for('supprimer', id=titre.id) }}"
+                  data-message="Supprimer « {{ titre.titre }} » définitivement ?"
+                  onsubmit="return confirm(this.dataset.message);">
+                <button class="btn btn-danger">🗑 Supprimer</button>
+            </form>
+        </div>
+
+        {% if infos %}
+            <p class="astuce"><a href="{{ infos.lien_tmdb }}" target="_blank" rel="noopener">Voir la fiche sur TMDB</a></p>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

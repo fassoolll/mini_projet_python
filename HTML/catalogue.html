@@ -1,0 +1,92 @@
+{# =====================================================================
+   PAGE CATALOGUE : catalogue.html  —  adresse : /catalogue/film ou /catalogue/serie
+   Affiche tous les titres d'un type, filtrables par genre (?genre=Horreur).
+   Cliquer sur une carte ouvre sa fiche détaillée. À droite : formulaire
+   d'ajout avec autocomplétion TMDB.
+   Variables reçues (route catalogue) : type_, titres, genres, genre_actif
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}{{ 'Films' if type_ == 'film' else 'Séries' }} · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+<div class="titre-page">
+    <h1>{{ 'Mes films' if type_ == 'film' else 'Mes séries' }}</h1>
+    <a href="{{ url_for('tirage', type_=type_, genre=genre_actif) }}" class="btn btn-principal btn-grand">
+        🎲 Tirer au sort{% if genre_actif %} · {{ genre_actif }}{% endif %}
+    </a>
+</div>
+
+{# Filtres par genre #}
+<nav class="genres">
+    <a href="{{ url_for('catalogue', type_=type_) }}" class="puce {{ 'actif' if not genre_actif }}">Tous</a>
+    {% for genre in genres %}
+        <a href="{{ url_for('catalogue', type_=type_, genre=genre) }}"
+           class="puce {{ 'actif' if genre == genre_actif }}">{{ genre }}</a>
+    {% endfor %}
+</nav>
+
+<div class="mise-en-page">
+    {# Liste des titres #}
+    <section class="grille">
+        {% for t in titres %}
+            <article class="carte-titre {{ 'deja-vu' if t.vu }}">
+                {# Toute la carte (affiche + titre) mène à la fiche détaillée #}
+                <a href="{{ url_for('detail', id=t.id) }}" class="carte-titre__lien">
+                    {% if t.affiche %}
+                        <img src="{{ t.affiche }}" alt="Affiche de {{ t.titre }}" class="affiche">
+                    {% else %}
+                        <div class="affiche affiche-vide">{{ t.titre[0] }}</div>
+                    {% endif %}
+                    <div class="carte-titre__infos">
+                        <h3>{{ t.titre }}</h3>
+                        <p>{{ t.annee or '' }} · <span class="badge">{{ t.genre }}</span></p>
+                    </div>
+                </a>
+                <div class="carte-titre__actions">
+                    {% if t.vu %}
+                        <form method="post" action="{{ url_for('remettre', id=t.id) }}">
+                            <button class="lien">↺ Remettre</button>
+                        </form>
+                    {% endif %}
+                    <form method="post" action="{{ url_for('supprimer', id=t.id) }}"
+                          data-message="Supprimer « {{ t.titre }} » définitivement ?"
+                          onsubmit="return confirm(this.dataset.message);">
+                        <button class="lien lien-danger">Supprimer</button>
+                    </form>
+                </div>
+            </article>
+        {% else %}
+            <p class="vide">Aucun titre dans cette liste pour l'instant. Ajoute-en un avec le formulaire !</p>
+        {% endfor %}
+    </section>
+
+    {# Formulaire d'ajout #}
+    <aside class="panneau">
+        <h2>Ajouter un titre</h2>
+        <form method="post" action="{{ url_for('ajouter') }}" class="formulaire">
+            <input type="hidden" name="type_" value="{{ type_ }}">
+
+            <label for="titre">Titre</label>
+            <div class="autocomplete">
+                <input type="text" id="titre" name="titre" required placeholder="Ex : Interstellar"
+                       autocomplete="off" data-autocomplete="remplir" data-type="{{ type_ }}">
+            </div>
+            <input type="hidden" id="affiche" name="affiche">
+
+            <label for="genre">Genre</label>
+            <input type="text" id="genre" name="genre" list="liste-genres" required
+                   value="{{ genre_actif or '' }}" placeholder="Ex : Horreur">
+            <datalist id="liste-genres">
+                {% for genre in genres %}<option value="{{ genre }}">{% endfor %}
+            </datalist>
+
+            <label for="annee">Année</label>
+            <input type="number" id="annee" name="annee" min="1900" max="2100" placeholder="Ex : 2014">
+
+            <button type="submit" class="btn btn-principal">Ajouter</button>
+        </form>
+        <p class="astuce">Astuce : utilise <a href="{{ url_for('recherche', type_=type_) }}">Rechercher</a> pour ajouter un titre avec son affiche.</p>
+    </aside>
+</div>
+{% endblock %}

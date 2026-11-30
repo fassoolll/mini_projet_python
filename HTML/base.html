@@ -1,0 +1,127 @@
+{# =====================================================================
+   PAGE MODÈLE : base.html
+   Ce n'est pas une page qu'on visite : c'est le « squelette » commun à
+   toutes les pages (en-tête, menu, messages, pied de page, autocomplétion).
+   Les autres pages commencent par {% extends "base.html" %} et remplissent
+   seulement le bloc {% block contenu %}.
+   ===================================================================== #}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block titre_page %}Ce Soir On Regarde{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <header class="entete">
+        <a href="{{ url_for('accueil') }}" class="logo">Ce Soir <span>On Regarde</span></a>
+        <nav class="menu">
+            <a href="{{ url_for('catalogue', type_='film') }}" class="{{ 'actif' if type_ == 'film' and page != 'recherche' }}">Films</a>
+            <a href="{{ url_for('catalogue', type_='serie') }}" class="{{ 'actif' if type_ == 'serie' and page != 'recherche' }}">Séries</a>
+            <a href="{{ url_for('recherche') }}" class="{{ 'actif' if page == 'recherche' }}">Rechercher</a>
+        </nav>
+    </header>
+
+    <main class="contenu">
+        {# Messages envoyés par flash() dans app.py #}
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for categorie, message in messages %}
+                <div class="flash flash-{{ categorie }}">{{ message }}</div>
+            {% endfor %}
+        {% endwith %}
+
+        {% block contenu %}{% endblock %}
+    </main>
+
+    <footer class="pied">
+        Ce Soir On Regarde · Données films et séries : TMDB · Disponibilités : JustWatch
+    </footer>
+
+    <script>
+    /* Autocomplétion : propose des titres TMDB pendant la frappe.
+       data-autocomplete="soumettre" -> cliquer lance la recherche
+       data-autocomplete="remplir"   -> cliquer remplit le formulaire d'ajout */
+    document.querySelectorAll("[data-autocomplete]").forEach(function (champ) {
+        var mode = champ.dataset.autocomplete;
+        var form = champ.form;
+        var liste = document.createElement("ul");
+        liste.className = "suggestions";
+        champ.parentNode.appendChild(liste);
+        var minuteur = null, resultats = [], actif = -1;
+
+        function typeChoisi() {
+            if (champ.dataset.typeSelect) return form.elements[champ.dataset.typeSelect].value;
+            return champ.dataset.type || "film";
+        }
+
+        function fermer() { liste.innerHTML = ""; liste.classList.remove("ouverte"); actif = -1; }
+
+        function choisir(r) {
+            champ.value = r.titre;
+            fermer();
+            if (mode === "soumettre") { form.submit(); return; }
+            if (form.elements.annee && r.annee) form.elements.annee.value = r.annee;
+            if (form.elements.affiche) form.elements.affiche.value = r.affiche || "";
+            if (form.elements.genre && !form.elements.genre.value && r.genre) form.elements.genre.value = r.genre;
+        }
+
+        function afficher() {
+            liste.innerHTML = "";
+            resultats.forEach(function (r, i) {
+                var li = document.createElement("li");
+                if (i === actif) li.className = "active";
+                if (r.affiche) {
+                    var img = document.createElement("img");
+                    img.src = r.affiche.replace("/w342/", "/w92/");
+                    img.alt = "";
+                    li.appendChild(img);
+                } else {
+                    var vide = document.createElement("span");
+                    vide.className = "mini-vide";
+                    vide.textContent = r.titre.charAt(0);
+                    li.appendChild(vide);
+                }
+                var texte = document.createElement("span");
+                var nom = document.createElement("strong");
+                nom.textContent = r.titre;
+                var infos = document.createElement("small");
+                infos.textContent = [r.annee, r.genre].filter(Boolean).join(" · ");
+                texte.appendChild(nom);
+                texte.appendChild(infos);
+                li.appendChild(texte);
+                li.addEventListener("mousedown", function (e) { e.preventDefault(); choisir(r); });
+                liste.appendChild(li);
+            });
+            liste.classList.toggle("ouverte", resultats.length > 0);
+        }
+
+        champ.addEventListener("input", function () {
+            clearTimeout(minuteur);
+            if (form.elements.affiche) form.elements.affiche.value = "";
+            var q = champ.value.trim();
+            if (q.length < 2) { fermer(); return; }
+            minuteur = setTimeout(function () {
+                fetch("/suggestions?q=" + encodeURIComponent(q) + "&type_=" + typeChoisi())
+                    .then(function (rep) { return rep.json(); })
+                    .then(function (data) { resultats = data; actif = -1; afficher(); })
+                    .catch(fermer);
+            }, 250);
+        });
+
+        champ.addEventListener("keydown", function (e) {
+            if (!resultats.length || !liste.classList.contains("ouverte")) return;
+            if (e.key === "ArrowDown") { actif = (actif + 1) % resultats.length; afficher(); e.preventDefault(); }
+            else if (e.key === "ArrowUp") { actif = (actif - 1 + resultats.length) % resultats.length; afficher(); e.preventDefault(); }
+            else if (e.key === "Enter" && actif >= 0) { e.preventDefault(); choisir(resultats[actif]); }
+            else if (e.key === "Escape") { fermer(); }
+        });
+
+        champ.addEventListener("blur", function () { setTimeout(fermer, 150); });
+    });
+    </script>
+</body>
+</html>

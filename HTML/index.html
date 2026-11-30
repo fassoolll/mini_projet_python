@@ -1,0 +1,39 @@
+{# =====================================================================
+   PAGE D'ACCUEIL : index.html  —  adresse : /
+   Affiche le nombre de films et de séries à voir, avec un bouton pour
+   lancer un tirage et un bouton pour voir ses listes.
+   Variables reçues de app.py (route accueil) : nb_films, nb_series
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block contenu %}
+{# Grand titre d'accueil #}
+<section class="hero">
+    <p class="surtitre">Fini les 45 minutes à scroller</p>
+    <h1>Tu ne sais pas<br>quoi regarder ?</h1>
+    <p class="sous-titre">Choisis une liste, lance le tirage, et c'est réglé.</p>
+</section>
+
+{# Deux cartes : Films et Séries #}
+<section class="choix">
+    <article class="carte-choix">
+        <span class="carte-choix__icone">🎬</span>
+        <h2>Films</h2>
+        <p><strong>{{ nb_films }}</strong> film{{ 's' if nb_films > 1 }} à voir</p>
+        <div class="boutons">
+            <a href="{{ url_for('tirage', type_='film') }}" class="btn btn-principal">Tirer un film</a>
+            <a href="{{ url_for('catalogue', type_='film') }}" class="btn btn-secondaire">Voir mes listes</a>
+        </div>
+    </article>
+
+    <article class="carte-choix">
+        <span class="carte-choix__icone">📺</span>
+        <h2>Séries</h2>
+        <p><strong>{{ nb_series }}</strong> série{{ 's' if nb_series > 1 }} à voir</p>
+        <div class="boutons">
+            <a href="{{ url_for('tirage', type_='serie') }}" class="btn btn-principal">Tirer une série</a>
+            <a href="{{ url_for('catalogue', type_='serie') }}" class="btn btn-secondaire">Voir mes listes</a>
+        </div>
+    </article>
+</section>
+{% endblock %}

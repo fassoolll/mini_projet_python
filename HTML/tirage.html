@@ -1,0 +1,48 @@
+{# =====================================================================
+   PAGE TIRAGE : tirage.html  —  adresse : /tirage/film (?genre=...)
+   Affiche le titre tiré au sort, avec « Je le regarde », « Relancer »
+   et « Plus d'infos ». Si plus rien n'est disponible : message « Plus rien à tirer ».
+   Variables reçues (route tirage) : titre (ou None), type_, genre
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}Tirage · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+{% if titre %}
+    {# Cas 1 : un titre a été tiré #}
+    <section class="resultat">
+        {% if titre.affiche %}
+            <img src="{{ titre.affiche }}" alt="Affiche de {{ titre.titre }}" class="resultat__affiche">
+        {% else %}
+            <div class="resultat__affiche affiche-vide">{{ titre.titre[0] }}</div>
+        {% endif %}
+
+        <div class="resultat__texte">
+            <p class="surtitre">Ce soir, on regarde…</p>
+            <h1>{{ titre.titre }}</h1>
+            <p class="resultat__details">
+                {{ titre.annee or '' }} · <span class="badge">{{ titre.genre }}</span>
+                · {{ 'Film' if titre.type == 'film' else 'Série' }}
+            </p>
+
+            <div class="boutons">
+                <form method="post" action="{{ url_for('marquer_vu', id=titre.id) }}">
+                    <button class="btn btn-principal btn-grand">✓ Je le regarde</button>
+                </form>
+                <a href="{{ url_for('tirage', type_=type_, genre=genre) }}" class="btn btn-secondaire btn-grand">🎲 Relancer</a>
+                <a href="{{ url_for('detail', id=titre.id) }}" class="btn btn-secondaire btn-grand">ℹ Plus d'infos</a>
+            </div>
+            <p class="astuce">« Je le regarde » le retire de la liste. « Relancer » ne retire rien.</p>
+        </div>
+    </section>
+{% else %}
+    {# Cas 2 : plus aucun titre non vu dans cette liste #}
+    <section class="etat-vide">
+        <span class="carte-choix__icone">🍿</span>
+        <h1>Plus rien à tirer !</h1>
+        <p>Tu as tout vu{% if genre %} dans « {{ genre }} »{% endif %}. Ajoute de nouveaux titres ou remets-en dans la liste.</p>
+        <a href="{{ url_for('catalogue', type_=type_) }}" class="btn btn-principal">Retour à mes listes</a>
+    </section>
+{% endif %}
+{% endblock %}

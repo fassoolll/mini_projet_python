@@ -1,0 +1,61 @@
+{# =====================================================================
+   PAGE RECHERCHE : recherche.html  —  adresse : /recherche?q=...&type_=film
+   Barre de recherche avec autocomplétion, résultats TMDB avec affiche,
+   et bouton « + Ajouter » pour mettre un résultat dans ses listes.
+   Variables reçues (route recherche) : q, type_, resultats, genres
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}Rechercher · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+<div class="titre-page">
+    <h1>Rechercher un titre</h1>
+</div>
+
+{# Barre de recherche (GET : les mots cherchés apparaissent dans l'adresse) #}
+<form method="get" action="{{ url_for('recherche') }}" class="barre-recherche">
+    <div class="autocomplete">
+        <input type="text" name="q" value="{{ q or '' }}" placeholder="Nom d'un film ou d'une série…" required
+               autocomplete="off" data-autocomplete="soumettre" data-type-select="type_">
+    </div>
+    <select name="type_">
+        <option value="film" {{ 'selected' if type_ == 'film' }}>Films</option>
+        <option value="serie" {{ 'selected' if type_ == 'serie' }}>Séries</option>
+    </select>
+    <button class="btn btn-principal">Rechercher</button>
+</form>
+
+{# Résultats TMDB, affichés seulement si une recherche a été faite #}
+{% if q %}
+    <section class="grille">
+        {% for r in resultats %}
+            <article class="carte-titre">
+                {% if r.affiche %}
+                    <img src="{{ r.affiche }}" alt="Affiche de {{ r.titre }}" class="affiche">
+                {% else %}
+                    <div class="affiche affiche-vide">{{ r.titre[0] }}</div>
+                {% endif %}
+                <div class="carte-titre__infos">
+                    <h3>{{ r.titre }}</h3>
+                    <p>{{ r.annee or '' }}</p>
+                </div>
+                {# Mini-formulaire caché : envoie le résultat vers la route ajouter #}
+                <form method="post" action="{{ url_for('ajouter') }}" class="ajout-rapide">
+                    <input type="hidden" name="type_" value="{{ type_ }}">
+                    <input type="hidden" name="titre" value="{{ r.titre }}">
+                    <input type="hidden" name="annee" value="{{ r.annee or '' }}">
+                    <input type="hidden" name="affiche" value="{{ r.affiche or '' }}">
+                    <input type="text" name="genre" list="liste-genres" value="{{ r.genre or '' }}" required placeholder="Genre">
+                    <button class="btn btn-principal">+ Ajouter</button>
+                </form>
+            </article>
+        {% else %}
+            <p class="vide">Aucun résultat pour « {{ q }} ».</p>
+        {% endfor %}
+    </section>
+    <datalist id="liste-genres">
+        {% for genre in genres %}<option value="{{ genre }}">{% endfor %}
+    </datalist>
+{% endif %}
+{% endblock %}
