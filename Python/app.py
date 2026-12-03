@@ -6,6 +6,8 @@
 #  SOMMAIRE DU FICHIER
 #   0. Configuration : chemins, Flask, base de données, TMDB
 #      + Modèle Titre : la table qui stocke les films et séries
+#      + importer_csv : remplit la base vide au démarrage
+#      + verifier_mot_de_passe : protège le site en ligne
 #   1. Fonctions utilitaires : liste_genres, genres_tmdb, rechercher_tmdb,
 #      chercher_affiche, details_tmdb, redirection_apres_action
 #   2. Routes (adresses du site) :
@@ -28,9 +30,11 @@
 # =====================================================================
 
 import os                       # chemins de fichiers et variables d'environnement
+import csv                      # lecture des fichiers CSV (remplissage automatique)
+import hmac                     # comparaison sûre du mot de passe
 import requests                 # appels HTTP vers l'API TMDB
 from dotenv import load_dotenv  # lit le fichier .env
-from flask import Flask, render_template, request, redirect, url_for, flash, jsonify
+from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, Response
 from flask_sqlalchemy import SQLAlchemy  # base de données en Python (sans écrire de SQL)
 
 # Charge les variables du fichier .env (ex : TMDB_API_KEY) dans l'environnement
@@ -60,10 +64,24 @@ app = Flask(__name__, template_folder="../HTML", static_folder="../CSS", static_
 # Clé secrète : nécessaire pour les messages flash. En ligne, on mettra une vraie valeur.
 app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-change-moi")
 
-# Adresse de la base : DATABASE_URL si elle existe (PostgreSQL sur Render),
+# Adresse de la base : DATABASE_URL si elle existe (PostgreSQL Neon, en ligne),
 # sinon le fichier SQLite local.
-app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv("DATABASE_URL", f"sqlite:///{CHEMIN_BASE}")
+URL_BASE = os.getenv("DATABASE_URL", f"sqlite:///{CHEMIN_BASE}")
+# Neon donne une adresse "postgresql://..." : on précise à SQLAlchemy d'utiliser
+# le pilote psycopg (version 3) en écrivant "postgresql+psycopg://..."
+if URL_BASE.startswith("postgres://"):
+    URL_BASE = URL_BASE.replace("postgres://", "postgresql+psycopg://", 1)
+elif URL_BASE.startswith("postgresql://"):
+    URL_BASE = URL_BASE.replace("postgresql://", "postgresql+psycopg://", 1)
+app.config["SQLALCHEMY_DATABASE_URI"] = URL_BASE
+# pool_pre_ping : vérifie que la connexion est encore vivante avant de s'en servir
+# (Neon met la base en veille après quelques minutes sans activité)
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 db = SQLAlchemy(app)
+
+# Mot de passe du site : défini seulement en ligne (variable APP_MOT_DE_PASSE sur Render).
+# En local, sans cette variable, le site reste ouvert.
+MOT_DE_PASSE = os.getenv("APP_MOT_DE_PASSE")
 
 # Infos TMDB
 TMDB_CLE = os.getenv("TMDB_API_KEY")
@@ -84,6 +102,44 @@ class Titre(db.Model):
     type = db.Column(db.String(10), nullable=False)     # "film" ou "serie"
     vu = db.Column(db.Boolean, default=False)           # True une fois regardé (suppression logique)
     affiche = db.Column(db.String(300))                 # URL de l'affiche TMDB (facultatif)
+
+
+# ---------------------------------------------------------------------
+#  FONCTION importer_csv()
+#  Remplit la base avec CSV/films.csv et CSV/series.csv si elle est vide.
+#  Appelée au démarrage : en ligne, la base Neon se remplit toute seule.
+# ---------------------------------------------------------------------
+DOSSIER_CSV = os.path.join(DOSSIER_PYTHON, "..", "CSV")
+
+def importer_csv():
+    """Importe les CSV dans la base, seulement si elle ne contient aucun titre.
+    Renvoie le nombre de titres importés (0 si la base était déjà remplie)."""
+    if Titre.query.count() > 0:
+        return 0
+    total = 0
+    for nom_fichier, type_ in [("films.csv", "film"), ("series.csv", "serie")]:
+        chemin = os.path.join(DOSSIER_CSV, nom_fichier)
+        if not os.path.exists(chemin):
+            continue
+        with open(chemin, encoding="utf-8") as f:
+            for ligne in csv.DictReader(f):
+                db.session.add(Titre(
+                    titre=ligne["titre"],
+                    genre=ligne["genre"],
+                    annee=int(ligne["annee"]) if ligne["annee"] else None,
+                    type=type_,
+                    vu=ligne["vu"] == "1",
+                ))
+                total += 1
+    db.session.commit()
+    return total
+
+
+# Au démarrage (en local comme sur Render) : on crée la table si besoin,
+# puis on la remplit avec les CSV si elle est vide.
+with app.app_context():
+    db.create_all()
+    importer_csv()
 
 
 # #####################################################################
@@ -247,6 +303,24 @@ def details_tmdb(titre):
         "affiche": TMDB_IMAGES + d["poster_path"] if d.get("poster_path") else None,
         "lien_tmdb": f"https://www.themoviedb.org/{type_tmdb}/{d['id']}",
     }
+
+
+# ---------------------------------------------------------------------
+#  CONTRÔLE  verifier_mot_de_passe()  (avant CHAQUE page)
+#  Si un mot de passe est défini, le navigateur affiche une fenêtre de
+#  connexion. Sans le bon mot de passe : erreur 401 « non autorisé ».
+# ---------------------------------------------------------------------
+@app.before_request
+def verifier_mot_de_passe():
+    """@app.before_request : Flask exécute cette fonction avant chaque route."""
+    if not MOT_DE_PASSE:
+        return None   # pas de mot de passe défini (en local) : on laisse passer
+    auth = request.authorization   # identifiants envoyés par le navigateur
+    # compare_digest compare sans laisser deviner le mot de passe par le temps de réponse
+    if auth and auth.password and hmac.compare_digest(auth.password, MOT_DE_PASSE):
+        return None   # bon mot de passe : on continue vers la page demandée
+    return Response("Accès réservé : mot de passe requis.", 401,
+                    {"WWW-Authenticate": 'Basic realm="Ce Soir On Regarde"'})
 
 
 # #####################################################################
@@ -462,7 +536,7 @@ def suggestions():
 #   pas quand il est importé par import_csv.py ou affiches.py.
 #
 # #####################################################################
+# En ligne, ce bloc n'est PAS utilisé : c'est gunicorn qui lance l'application
+# (commande de démarrage sur Render : gunicorn --chdir Python app:app).
 if __name__ == "__main__":
-    with app.app_context():
-        db.create_all()   # crée la table si elle n'existe pas (n'efface rien)
-    app.run(debug=True)   # debug=True : rechargement auto + erreurs détaillées (local uniquement)
+    app.run(debug=True)   # debug=True : rechargement auto + erreurs détaillées (local uniquement)   # debug=True : rechargement auto + erreurs détaillées (local uniquement)
