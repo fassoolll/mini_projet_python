@@ -1,0 +1,27 @@
+# =====================================================================
+#  Workflow GitHub Actions : réveille le site Render le soir
+#  Il visite la page légère /sante toutes les 10 minutes, de 19 h à 1 h 40
+#  (heure de Paris), pour que le site ne s'endorme pas pendant la soirée.
+#  /sante ne touche pas à la base : la base Neon peut se mettre en veille.
+# =====================================================================
+name: Réveil du site
+
+on:
+  schedule:
+    # Les heures du cron sont en UTC. En hiver, Paris = UTC + 1 :
+    - cron: "*/10 18-23 * * *"   # 18:00 → 23:50 UTC = 19:00 → 00:50 à Paris
+    - cron: "0-40/10 0 * * *"    # 00:00 → 00:40 UTC = 01:00 → 01:40 à Paris
+    # En été (Paris = UTC + 2), tout se décale d'une heure : remplacer les deux
+    # lignes par "*/10 17-22 * * *" et "0-40/10 23 * * *".
+  workflow_dispatch:   # permet aussi de le lancer à la main (onglet Actions)
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Visiter /sante
+        # --fail : erreur si le site répond une erreur
+        # --max-time 120 : au réveil, Render peut mettre environ 1 minute à répondre
+        # --retry 3 : réessaie 3 fois en cas d'échec réseau
+        run: curl --fail --silent --show-error --max-time 120 --retry 3 --retry-delay 10 https://ce-soir-on-regarde.onrender.com/sante

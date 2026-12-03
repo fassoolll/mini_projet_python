@@ -1,0 +1,40 @@
+{# =====================================================================
+   PAGE HISTORIQUE : historique.html  —  adresse : /historique
+   Mes films et séries vus, du plus récent au plus ancien, avec la date.
+   Variables reçues (route historique) : visionnages, personne
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}Mon historique · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+<div class="titre-page">
+    <h1>Mon historique</h1>
+    <p class="astuce">{{ visionnages | length }} titre{{ 's' if visionnages | length > 1 }} vu{{ 's' if visionnages | length > 1 }}</p>
+</div>
+
+<section class="liste-lignes">
+    {% for v in visionnages %}
+        <article class="ligne">
+            <a href="{{ url_for('detail', id=v.titre.id) }}" class="ligne__lien">
+                {% if v.titre.affiche %}
+                    <img src="{{ v.titre.affiche }}" alt="" class="ligne__affiche" loading="lazy">
+                {% else %}
+                    <div class="ligne__affiche affiche-vide">{{ v.titre.titre[0] }}</div>
+                {% endif %}
+                <div>
+                    <h3>{{ v.titre.titre }}</h3>
+                    <p>{{ 'Film' if v.titre.type == 'film' else 'Série' }} · {{ v.titre.genre }}{% if v.titre.annee %} · {{ v.titre.annee }}{% endif %}</p>
+                </div>
+            </a>
+            <span class="ligne__date">vu le {{ v.date.strftime('%d/%m/%Y') }}</span>
+            <form method="post" action="{{ url_for('remettre', id=v.titre.id) }}">
+                <input type="hidden" name="retour" value="historique">
+                <button class="lien" title="Retirer de l'historique et remettre dans ma liste">↺ Pas vu</button>
+            </form>
+        </article>
+    {% else %}
+        <p class="vide">Rien pour l'instant. Lance un <a href="{{ url_for('tirage', type_='film') }}">tirage</a> et clique sur « Je le regarde » !</p>
+    {% endfor %}
+</section>
+{% endblock %}

@@ -30,8 +30,12 @@
             {% if infos and infos.duree %}<span>{{ infos.duree // 60 }} h {{ '%02d' % (infos.duree % 60) }}</span>{% endif %}
             {% if infos and infos.saisons %}<span>{{ infos.saisons }} saison{{ 's' if infos.saisons > 1 }} · {{ infos.episodes }} épisodes</span>{% endif %}
             {% if infos and infos.nb_votes %}<span class="note">★ {{ infos.note }}/10</span>{% endif %}
-            {% if titre.vu %}<span class="badge badge-vu">Déjà vu</span>{% endif %}
+            {% if deja_vu(titre) %}<span class="badge badge-vu">Déjà vu</span>{% elif dans_ma_liste(titre) %}<span class="badge">Dans ma liste</span>{% endif %}
         </p>
+
+        {% if amis_qui_ont_vu %}
+            <p class="fiche__amis">👥 Déjà vu par {{ amis_qui_ont_vu | join(', ') }}</p>
+        {% endif %}
 
         {% if infos %}
             <p class="fiche__synopsis">{{ infos.synopsis }}</p>
@@ -66,18 +70,29 @@
         {% endif %}
 
         <div class="boutons fiche__boutons">
-            {# Boutons de modification : seulement pour le propriétaire #}
-            {% if admin %}
-                {% if titre.vu %}
+            {# Boutons : seulement pour un utilisateur connecté #}
+            {% if current_user.is_authenticated %}
+                {% if deja_vu(titre) %}
                     <form method="post" action="{{ url_for('remettre', id=titre.id) }}">
                         <input type="hidden" name="retour" value="detail">
-                        <button class="btn btn-secondaire">↺ Remettre dans la liste</button>
+                        <button class="btn btn-secondaire">↺ Je ne l'ai pas vu</button>
                     </form>
                 {% else %}
                     <form method="post" action="{{ url_for('marquer_vu', id=titre.id) }}">
                         <input type="hidden" name="retour" value="detail">
                         <button class="btn btn-principal">✓ Je le regarde</button>
                     </form>
+                    {% if dans_ma_liste(titre) %}
+                        <form method="post" action="{{ url_for('retirer_de_ma_liste', id=titre.id) }}">
+                            <input type="hidden" name="retour" value="detail">
+                            <button class="btn btn-secondaire">− Retirer de ma liste</button>
+                        </form>
+                    {% else %}
+                        <form method="post" action="{{ url_for('ajouter_a_ma_liste', id=titre.id) }}">
+                            <input type="hidden" name="retour" value="detail">
+                            <button class="btn btn-secondaire">+ Ajouter à ma liste</button>
+                        </form>
+                    {% endif %}
                 {% endif %}
             {% endif %}
 
@@ -85,7 +100,7 @@
                 <a href="{{ infos.bande_annonce }}" target="_blank" rel="noopener" class="btn btn-secondaire">▶ Bande-annonce</a>
             {% endif %}
 
-            {% if admin %}
+            {% if current_user.est_admin %}
                 {# Le navigateur demande confirmation avant la suppression définitive #}
                 <form method="post" action="{{ url_for('supprimer', id=titre.id) }}"
                       data-message="Supprimer « {{ titre.titre }} » définitivement ?"

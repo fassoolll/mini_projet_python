@@ -1,89 +1,118 @@
 # =====================================================================
 #  Ce Soir On Regarde — application Flask
-#  Tire au sort un film ou une série dans tes listes, avec TMDB.
+#  Tire au sort un film ou une série dans ta liste, avec TMDB.
+#  Comptes, amis et historique des titres regardés.
 #  Lancer : python Python\app.py  puis ouvrir http://127.0.0.1:5000
 #
 #  SOMMAIRE DU FICHIER
-#   0. Configuration : chemins, Flask, base de données, TMDB
-#      + Modèle Titre : la table qui stocke les films et séries
-#      + importer_csv : remplit la base vide au démarrage
-#      + est_admin / verifier_mot_de_passe : mode visiteur (lecture libre,
-#        modifications réservées au propriétaire)
-#   1. Fonctions utilitaires : liste_genres, genres_tmdb, rechercher_tmdb,
-#      chercher_affiche, details_tmdb, redirection_apres_action
-#   2. Routes (adresses du site) :
-#        /                  accueil       -> index.html
-#        /catalogue/<type_> catalogue     -> catalogue.html
-#        /ajouter           ajouter       (action)
-#        /tirage/<type_>    tirage        -> tirage.html
-#        /titre/<id>        detail        -> detail.html
-#        /vu/<id>           marquer_vu    (action)
-#        /remettre/<id>     remettre      (action)
-#        /supprimer/<id>    supprimer     (action)
-#        /recherche         recherche     -> recherche.html
-#        /suggestions       suggestions   (JSON pour l'autocomplétion)
-#        /connexion         connexion     (demande le mot de passe du propriétaire)
-#   3. Lancement du serveur
+#   0. Configuration : chemins, Flask, base de données, sécurité, TMDB
+#      + Modèles (tables) : Utilisateur, Titre, Envie, Visionnage, Amitie
+#      + importer_csv : remplit le catalogue vide au démarrage
+#   1. Fonctions utilitaires : TMDB (liste_genres, genres_tmdb, rechercher_tmdb,
+#      chercher_affiche, details_tmdb) et comptes (amis_de, sont_amis, ...)
+#   2. Contrôles avant chaque requête : origine des formulaires (CSRF)
+#   3. Routes (adresses du site) :
+#        /                       accueil        -> index.html
+#        /catalogue/<type_>      catalogue      -> catalogue.html
+#        /ajouter                ajouter        (action)
+#        /ma-liste/ajouter/<id>  ajouter_a_ma_liste (action)
+#        /ma-liste/retirer/<id>  retirer_de_ma_liste (action)
+#        /tirage/<type_>         tirage         -> tirage.html
+#        /titre/<id>             detail         -> detail.html
+#        /vu/<id>                marquer_vu     (action : ajoute à l'historique)
+#        /remettre/<id>          remettre       (action : retire de l'historique)
+#        /supprimer/<id>         supprimer      (action, administrateur)
+#        /historique             historique     -> historique.html
+#        /amis                   amis           -> amis.html
+#        /amis/...               demander / accepter / refuser (actions)
+#        /profil/<pseudo>        profil         -> profil.html
+#        /inscription            inscription    -> inscription.html
+#        /connexion              connexion      -> connexion.html
+#        /deconnexion            deconnexion    (action)
+#        /recherche              recherche      -> recherche.html
+#        /suggestions            suggestions    (JSON pour l'autocomplétion)
+#        /sante                  sante          (texte "ok" pour le réveil)
+#   4. Lancement du serveur
 #
 #  Autres fichiers Python :
-#   import_csv.py : remplit la base avec CSV/films.csv et CSV/series.csv (une fois)
-#   affiches.py   : ajoute les affiches TMDB aux titres qui n'en ont pas (une fois)
+#   import_csv.py : remplit le catalogue avec CSV/films.csv et CSV/series.csv
+#   affiches.py   : ajoute les affiches TMDB aux titres qui n'en ont pas
 #   test_tmdb.py  : vérifie que la clé TMDB fonctionne
 # =====================================================================
 
 import os                       # chemins de fichiers et variables d'environnement
 import csv                      # lecture des fichiers CSV (remplissage automatique)
-import hmac                     # comparaison sûre du mot de passe
+import hmac                     # comparaison sûre du code d'invitation
+import re                       # vérification du format des pseudos
+from datetime import datetime, timezone
+from urllib.parse import urlparse
+
 import requests                 # appels HTTP vers l'API TMDB
 from dotenv import load_dotenv  # lit le fichier .env
-from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, Response
+from flask import (Flask, render_template, request, redirect, url_for, flash,
+                   jsonify, abort, g)
 from flask_sqlalchemy import SQLAlchemy  # base de données en Python (sans écrire de SQL)
+from flask_login import (LoginManager, UserMixin, login_user, logout_user,
+                         login_required, current_user)
+from werkzeug.security import generate_password_hash, check_password_hash
 
 # Charge les variables du fichier .env (ex : TMDB_API_KEY) dans l'environnement
 load_dotenv()
 
 
 # ---------------------------------------------------------------------
-#  Emplacement de la base de données
+#  Emplacement de la base de données locale (SQLite)
 # ---------------------------------------------------------------------
-# __file__ = le chemin de CE fichier (app.py). abspath le rend absolu
-# (C:\...\Python\app.py) et dirname garde seulement le dossier (C:\...\Python).
-# Grâce au chemin absolu, la base est TOUJOURS au même endroit, que l'on
-# lance app.py directement ou qu'il soit importé par import_csv.py.
+# Chemin ABSOLU du dossier Python/ : la base est toujours au même endroit,
+# peu importe comment ou d'où on lance le script.
 DOSSIER_PYTHON = os.path.dirname(os.path.abspath(__file__))
 DOSSIER_BASE = os.path.join(DOSSIER_PYTHON, "instance")
-os.makedirs(DOSSIER_BASE, exist_ok=True)   # crée le dossier s'il n'existe pas (sans erreur s'il existe)
+os.makedirs(DOSSIER_BASE, exist_ok=True)
 CHEMIN_BASE = os.path.join(DOSSIER_BASE, "database.db")
 
 
 # ---------------------------------------------------------------------
 #  Création de l'application
 # ---------------------------------------------------------------------
-# On indique à Flask d'utiliser nos dossiers HTML/ et CSS/ au lieu de
-# templates/ et static/ (".." = remonter d'un dossier depuis Python/).
 app = Flask(__name__, template_folder="../HTML", static_folder="../CSS", static_url_path="/css")
 
-# Clé secrète : nécessaire pour les messages flash. En ligne, on mettra une vraie valeur.
+# Clé secrète : signe le cookie de session (c'est lui qui garde l'utilisateur connecté).
+# En ligne, une vraie valeur aléatoire est définie sur Render.
 app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-change-moi")
 
-# Adresse de la base : DATABASE_URL si elle existe (PostgreSQL Neon, en ligne),
-# sinon le fichier SQLite local.
+# Cookies de session plus sûrs :
+#  - HttpOnly : le JavaScript de la page ne peut pas lire le cookie
+#  - SameSite=Lax : le cookie n'est pas envoyé par les formulaires d'un AUTRE site (anti-CSRF)
+#  - Secure (en ligne seulement) : le cookie ne circule qu'en HTTPS. Render définit la variable RENDER.
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = bool(os.getenv("RENDER"))
+app.config["REMEMBER_COOKIE_HTTPONLY"] = True
+app.config["REMEMBER_COOKIE_SAMESITE"] = "Lax"
+app.config["REMEMBER_COOKIE_SECURE"] = bool(os.getenv("RENDER"))
+
+# Adresse de la base : DATABASE_URL si elle existe (Neon, en ligne), sinon SQLite local
 URL_BASE = os.getenv("DATABASE_URL", f"sqlite:///{CHEMIN_BASE}")
-# Neon donne une adresse "postgresql://..." : on précise à SQLAlchemy d'utiliser
-# le pilote psycopg (version 3) en écrivant "postgresql+psycopg://..."
+# Neon donne "postgresql://..." : on précise le pilote psycopg -> "postgresql+psycopg://..."
 if URL_BASE.startswith("postgres://"):
     URL_BASE = URL_BASE.replace("postgres://", "postgresql+psycopg://", 1)
 elif URL_BASE.startswith("postgresql://"):
     URL_BASE = URL_BASE.replace("postgresql://", "postgresql+psycopg://", 1)
 app.config["SQLALCHEMY_DATABASE_URI"] = URL_BASE
-# pool_pre_ping : vérifie que la connexion est encore vivante avant de s'en servir
-# (Neon met la base en veille après quelques minutes sans activité)
+# Vérifie que la connexion est vivante avant de s'en servir (Neon se met en veille)
 app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 db = SQLAlchemy(app)
 
-# Mot de passe du site : défini seulement en ligne (variable APP_MOT_DE_PASSE sur Render).
-# En local, sans cette variable, le site reste ouvert.
-MOT_DE_PASSE = os.getenv("APP_MOT_DE_PASSE")
+# Code d'invitation demandé à l'inscription : seuls tes amis à qui tu le donnes
+# peuvent créer un compte. Variable CODE_INVITATION, ou à défaut APP_MOT_DE_PASSE
+# (déjà définie sur Render). Sans aucune des deux (en local) : inscription libre.
+CODE_INVITATION = os.getenv("CODE_INVITATION") or os.getenv("APP_MOT_DE_PASSE")
+
+# Flask-Login : gère la connexion (qui est connecté, sur toutes les pages)
+login_manager = LoginManager(app)
+login_manager.login_view = "connexion"   # page vers laquelle on renvoie si non connecté
+login_manager.login_message = "Connecte-toi pour faire ça."
+login_manager.login_message_category = "erreur"
 
 # Infos TMDB
 TMDB_CLE = os.getenv("TMDB_API_KEY")
@@ -91,31 +120,115 @@ TMDB_URL = "https://api.themoviedb.org/3"
 TMDB_IMAGES = "https://image.tmdb.org/t/p/w342"   # w342 = image de 342 pixels de large
 
 
+def maintenant():
+    """Date et heure actuelles (UTC), pour l'historique et les inscriptions."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# #####################################################################
+#
+#   MODÈLES : les tables de la base de données
+#   Une classe = une table. Chaque db.Column = une colonne.
+#   db.ForeignKey = clé étrangère (lien vers une ligne d'une autre table).
+#
+# #####################################################################
+
 # ---------------------------------------------------------------------
-#  Modèle : la table "titre"
+#  TABLE utilisateur : les comptes
+#  UserMixin ajoute ce dont Flask-Login a besoin (is_authenticated, get_id...).
 # ---------------------------------------------------------------------
-# Une classe = une table. Chaque attribut db.Column = une colonne.
-# Chaque objet Titre(...) = une ligne de la table.
+class Utilisateur(UserMixin, db.Model):
+    __tablename__ = "utilisateur"
+    id = db.Column(db.Integer, primary_key=True)
+    pseudo = db.Column(db.String(30), unique=True, nullable=False)   # unique : pas deux fois le même
+    mot_de_passe_hash = db.Column(db.String(255), nullable=False)    # jamais le mot de passe en clair
+    est_admin = db.Column(db.Boolean, default=False)                 # le 1er inscrit (toi)
+    date_inscription = db.Column(db.DateTime, default=maintenant)
+
+    def definir_mot_de_passe(self, mot_de_passe):
+        # Hachage salé : même si la base fuit, on ne retrouve pas les mots de passe
+        self.mot_de_passe_hash = generate_password_hash(mot_de_passe)
+
+    def verifier_mot_de_passe(self, mot_de_passe):
+        return check_password_hash(self.mot_de_passe_hash, mot_de_passe)
+
+
+# ---------------------------------------------------------------------
+#  TABLE titre : le catalogue commun (films et séries)
+# ---------------------------------------------------------------------
 class Titre(db.Model):
-    id = db.Column(db.Integer, primary_key=True)        # identifiant unique, auto-incrémenté
-    titre = db.Column(db.String(200), nullable=False)   # nullable=False = obligatoire
+    id = db.Column(db.Integer, primary_key=True)
+    titre = db.Column(db.String(200), nullable=False)
     genre = db.Column(db.String(50), nullable=False)
-    annee = db.Column(db.Integer)                       # facultatif
+    annee = db.Column(db.Integer)
     type = db.Column(db.String(10), nullable=False)     # "film" ou "serie"
-    vu = db.Column(db.Boolean, default=False)           # True une fois regardé (suppression logique)
+    # Ancienne colonne de la version sans comptes. Elle n'est plus utilisée pour
+    # le tirage (c'est la table visionnage qui sait qui a vu quoi), mais on la garde
+    # pour ne pas avoir à modifier la table existante sur Neon.
+    vu = db.Column(db.Boolean, default=False)
     affiche = db.Column(db.String(300))                 # URL de l'affiche TMDB (facultatif)
+
+    # cascade : si un titre est supprimé, ses envies et visionnages le sont aussi
+    envies = db.relationship("Envie", back_populates="titre", cascade="all, delete-orphan")
+    visionnages = db.relationship("Visionnage", back_populates="titre", cascade="all, delete-orphan")
+
+
+# ---------------------------------------------------------------------
+#  TABLE envie : « ma liste » (les titres que chacun veut regarder)
+#  Table d'association entre utilisateur et titre (relation N-N).
+# ---------------------------------------------------------------------
+class Envie(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    utilisateur_id = db.Column(db.Integer, db.ForeignKey("utilisateur.id"), nullable=False)
+    titre_id = db.Column(db.Integer, db.ForeignKey("titre.id"), nullable=False)
+    date_ajout = db.Column(db.DateTime, default=maintenant)
+    titre = db.relationship("Titre", back_populates="envies")
+    # Un même titre ne peut être qu'une fois dans la liste d'une personne
+    __table_args__ = (db.UniqueConstraint("utilisateur_id", "titre_id"),)
+
+
+# ---------------------------------------------------------------------
+#  TABLE visionnage : l'historique (qui a vu quoi, et quand)
+# ---------------------------------------------------------------------
+class Visionnage(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    utilisateur_id = db.Column(db.Integer, db.ForeignKey("utilisateur.id"), nullable=False)
+    titre_id = db.Column(db.Integer, db.ForeignKey("titre.id"), nullable=False)
+    date = db.Column(db.DateTime, default=maintenant)
+    titre = db.relationship("Titre", back_populates="visionnages")
+    utilisateur = db.relationship("Utilisateur")
+
+
+# ---------------------------------------------------------------------
+#  TABLE amitie : les liens entre amis
+#  statut = "attente" (demande envoyée) ou "acceptee"
+# ---------------------------------------------------------------------
+class Amitie(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    demandeur_id = db.Column(db.Integer, db.ForeignKey("utilisateur.id"), nullable=False)
+    destinataire_id = db.Column(db.Integer, db.ForeignKey("utilisateur.id"), nullable=False)
+    statut = db.Column(db.String(10), default="attente", nullable=False)
+    date = db.Column(db.DateTime, default=maintenant)
+    demandeur = db.relationship("Utilisateur", foreign_keys=[demandeur_id])
+    destinataire = db.relationship("Utilisateur", foreign_keys=[destinataire_id])
+    __table_args__ = (db.UniqueConstraint("demandeur_id", "destinataire_id"),)
+
+
+# Flask-Login demande comment retrouver un utilisateur à partir de l'id stocké
+# dans le cookie de session
+@login_manager.user_loader
+def charger_utilisateur(utilisateur_id):
+    return db.session.get(Utilisateur, int(utilisateur_id))
 
 
 # ---------------------------------------------------------------------
 #  FONCTION importer_csv()
-#  Remplit la base avec CSV/films.csv et CSV/series.csv si elle est vide.
-#  Appelée au démarrage : en ligne, la base Neon se remplit toute seule.
+#  Remplit le catalogue avec les CSV s'il est vide (au démarrage)
 # ---------------------------------------------------------------------
 DOSSIER_CSV = os.path.join(DOSSIER_PYTHON, "..", "CSV")
 
 def importer_csv():
-    """Importe les CSV dans la base, seulement si elle ne contient aucun titre.
-    Renvoie le nombre de titres importés (0 si la base était déjà remplie)."""
+    """Importe films.csv et series.csv si le catalogue est vide. Renvoie le nombre importé."""
     if Titre.query.count() > 0:
         return 0
     total = 0
@@ -125,20 +238,16 @@ def importer_csv():
             continue
         with open(chemin, encoding="utf-8") as f:
             for ligne in csv.DictReader(f):
-                db.session.add(Titre(
-                    titre=ligne["titre"],
-                    genre=ligne["genre"],
-                    annee=int(ligne["annee"]) if ligne["annee"] else None,
-                    type=type_,
-                    vu=ligne["vu"] == "1",
-                ))
+                db.session.add(Titre(titre=ligne["titre"], genre=ligne["genre"],
+                                     annee=int(ligne["annee"]) if ligne["annee"] else None,
+                                     type=type_, vu=ligne["vu"] == "1"))
                 total += 1
     db.session.commit()
     return total
 
 
-# Au démarrage (en local comme sur Render) : on crée la table si besoin,
-# puis on la remplit avec les CSV si elle est vide.
+# Au démarrage (en local comme sur Render) : créer les tables manquantes
+# (create_all ne modifie ni n'efface les tables existantes), puis remplir le catalogue
 with app.app_context():
     db.create_all()
     importer_csv()
@@ -308,151 +417,260 @@ def details_tmdb(titre):
 
 
 # ---------------------------------------------------------------------
-#  FONCTION est_admin()
-#  Vrai si la personne a donné le bon mot de passe (ou s'il n'y a pas de
-#  mot de passe défini, en local). Faux pour un simple visiteur.
+#  FONCTIONS des comptes : amis, ma liste, historique
 # ---------------------------------------------------------------------
-def est_admin():
-    if not MOT_DE_PASSE:
-        return True   # en local, pas de mot de passe : tous les droits
-    auth = request.authorization   # identifiants envoyés par le navigateur
-    # compare_digest compare sans laisser deviner le mot de passe par le temps de réponse
-    return bool(auth and auth.password and hmac.compare_digest(auth.password, MOT_DE_PASSE))
+def amis_de(utilisateur):
+    """Liste des amis (amitiés acceptées, dans les deux sens)."""
+    liens = Amitie.query.filter(
+        Amitie.statut == "acceptee",
+        db.or_(Amitie.demandeur_id == utilisateur.id, Amitie.destinataire_id == utilisateur.id),
+    ).all()
+    amis = [l.destinataire if l.demandeur_id == utilisateur.id else l.demandeur for l in liens]
+    return sorted(amis, key=lambda u: u.pseudo.lower())
 
 
-def demander_mot_de_passe():
-    """Réponse 401 : le navigateur affiche sa fenêtre identifiant / mot de passe."""
-    return Response("Accès réservé : mot de passe requis.", 401,
-                    {"WWW-Authenticate": 'Basic realm="Ce Soir On Regarde"'})
+def lien_amitie(a, b):
+    """L'amitié (acceptée ou en attente) entre a et b, dans un sens ou dans l'autre, ou None."""
+    return Amitie.query.filter(db.or_(
+        db.and_(Amitie.demandeur_id == a.id, Amitie.destinataire_id == b.id),
+        db.and_(Amitie.demandeur_id == b.id, Amitie.destinataire_id == a.id),
+    )).first()
+
+
+def sont_amis(a, b):
+    lien = lien_amitie(a, b)
+    return lien is not None and lien.statut == "acceptee"
+
+
+def ids_vus(utilisateur):
+    """Ensemble des id des titres déjà vus par cet utilisateur."""
+    return {v.titre_id for v in Visionnage.query.filter_by(utilisateur_id=utilisateur.id)}
+
+
+def ids_envies(utilisateur):
+    """Ensemble des id des titres dans « ma liste » de cet utilisateur."""
+    return {e.titre_id for e in Envie.query.filter_by(utilisateur_id=utilisateur.id)}
+
+
+def rattacher_donnees_existantes(utilisateur):
+    """Au 1er compte créé (toi) : les titres de l'ancienne version deviennent
+    ta liste, et ceux marqués « vu » entrent dans ton historique."""
+    for t in Titre.query.all():
+        if t.vu:
+            db.session.add(Visionnage(utilisateur_id=utilisateur.id, titre_id=t.id))
+        else:
+            db.session.add(Envie(utilisateur_id=utilisateur.id, titre_id=t.id))
+
+
+def adresse_interne(cible):
+    """Vrai si « cible » est une adresse de CE site (évite les redirections vers
+    un site pirate via ?next=https://...)."""
+    morceaux = urlparse(cible or "")
+    return not morceaux.netloc and not morceaux.scheme and (cible or "").startswith("/")
 
 
 # ---------------------------------------------------------------------
-#  CONTRÔLE  verifier_mot_de_passe()  (avant CHAQUE page)
-#  MODE VISITEUR : tout le monde peut LIRE (méthode GET : pages, tirages,
-#  fiches, recherche). Seules les ACTIONS qui modifient la base (méthode
-#  POST : ajouter, je le regarde, remettre, supprimer) demandent le mot
-#  de passe. C'est le principe du moindre privilège.
-# ---------------------------------------------------------------------
-@app.before_request
-def verifier_mot_de_passe():
-    """@app.before_request : Flask exécute cette fonction avant chaque route."""
-    if request.method in ("GET", "HEAD"):
-        return None   # lecture : autorisée pour tout le monde
-    if est_admin():
-        return None   # modification avec le bon mot de passe : autorisée
-    return demander_mot_de_passe()
-
-
-# ---------------------------------------------------------------------
-#  CONTEXTE  injecter_admin()
-#  Rend la variable « admin » disponible dans TOUTES les pages HTML,
-#  pour n'afficher les boutons de modification qu'au propriétaire.
+#  CONTEXTE  injecter_etat()
+#  Rend disponibles dans TOUTES les pages HTML deux petites fonctions :
+#  dans_ma_liste(titre) et deja_vu(titre), plus le nombre de demandes d'amis.
+#  Les ensembles sont calculés une seule fois par page (rangés dans g).
 # ---------------------------------------------------------------------
 @app.context_processor
-def injecter_admin():
-    return {"admin": est_admin()}
+def injecter_etat():
+    def _etat():
+        if "etat" not in g:
+            if current_user.is_authenticated:
+                g.etat = (ids_envies(current_user), ids_vus(current_user))
+            else:
+                g.etat = (set(), set())
+        return g.etat
+
+    def dans_ma_liste(t):
+        return t.id in _etat()[0]
+
+    def deja_vu(t):
+        return t.id in _etat()[1]
+
+    def nb_demandes():
+        if not current_user.is_authenticated:
+            return 0
+        return Amitie.query.filter_by(destinataire_id=current_user.id, statut="attente").count()
+
+    return {"dans_ma_liste": dans_ma_liste, "deja_vu": deja_vu, "nb_demandes": nb_demandes}
 
 
 # #####################################################################
 #
-#   PARTIE 2 — ROUTES (les adresses du site)
-#   Une route = une adresse = une fonction.
-#   PAGE    = affiche une page HTML (méthode GET)
-#   ACTION  = modifie la base puis redirige (méthode POST, via un bouton)
-#   DONNÉES = renvoie du JSON pour le JavaScript
+#   PARTIE 2 — CONTRÔLES AVANT CHAQUE REQUÊTE
+#
+# #####################################################################
+
+# ---------------------------------------------------------------------
+#  CONTRÔLE  verifier_origine()  (anti-CSRF)
+#  Un formulaire (POST) doit venir de CE site. Si le navigateur indique qu'il
+#  vient d'un autre site (en-tête Origin ou Referer), on refuse (403).
+#  Avec SameSite=Lax sur le cookie, c'est une double protection contre le CSRF :
+#  un site piégé ne peut pas déclencher d'action en ton nom.
+# ---------------------------------------------------------------------
+@app.before_request
+def verifier_origine():
+    if request.method != "POST":
+        return None
+    provenance = request.headers.get("Origin") or request.headers.get("Referer")
+    if provenance and urlparse(provenance).netloc != request.host:
+        abort(403)
+    return None
+
+
+# #####################################################################
+#
+#   PARTIE 3 — ROUTES (les adresses du site)
+#   PAGE    = affiche une page HTML (méthode GET) : ouverte aux visiteurs
+#   ACTION  = modifie la base puis redirige (méthode POST) : compte requis
+#             (@login_required renvoie vers la page de connexion sinon)
+#   DONNÉES = renvoie du JSON ou du texte
 #
 # #####################################################################
 
 # ---------------------------------------------------------------------
 #  PAGE  /  -> index.html
-#  Page d'accueil : compteurs de films et séries à voir + boutons de tirage.
+#  Connecté : nombre de titres de MA liste pas encore vus.
+#  Visiteur : taille du catalogue commun.
 # ---------------------------------------------------------------------
 @app.route("/")
 def accueil():
-    """Page d'accueil : nombre de films et de séries pas encore vus."""
-    nb_films = Titre.query.filter_by(type="film", vu=False).count()
-    nb_series = Titre.query.filter_by(type="serie", vu=False).count()
-    # render_template remplit HTML/index.html avec ces variables ({{ nb_films }}…)
-    return render_template("index.html", nb_films=nb_films, nb_series=nb_series)
+    def compter(type_):
+        if current_user.is_authenticated:
+            vus = ids_vus(current_user)
+            return sum(1 for e in Envie.query.filter_by(utilisateur_id=current_user.id)
+                       if e.titre.type == type_ and e.titre_id not in vus)
+        return Titre.query.filter_by(type=type_).count()
+    return render_template("index.html", nb_films=compter("film"), nb_series=compter("serie"))
 
 
 # ---------------------------------------------------------------------
 #  PAGE  /catalogue/<type_>  -> catalogue.html
-#  Liste des films ou des séries, filtrable par genre, avec le formulaire d'ajout.
+#  Deux vues : « ma liste » (connecté) ou « tout le catalogue ».
+#  Filtre optionnel par genre : /catalogue/film?genre=Horreur&vue=tout
 # ---------------------------------------------------------------------
 @app.route("/catalogue/<type_>")
 def catalogue(type_):
-    """Liste des films ou des séries (<type_> = "film" ou "serie" dans l'adresse),
-    avec un filtre optionnel par genre : /catalogue/film?genre=Horreur"""
-    genre_actif = request.args.get("genre")   # None s'il n'y a pas de ?genre=
+    genre_actif = request.args.get("genre")
+    vue = request.args.get("vue", "liste" if current_user.is_authenticated else "tout")
+    if not current_user.is_authenticated:
+        vue = "tout"
+
     requete = Titre.query.filter_by(type=type_)
+    if vue == "liste":
+        # Jointure avec la table envie : seulement les titres de MA liste
+        requete = requete.join(Envie).filter(Envie.utilisateur_id == current_user.id)
     if genre_actif:
-        requete = requete.filter_by(genre=genre_actif)
-    # Non vus d'abord (False avant True), puis ordre alphabétique
-    titres = requete.order_by(Titre.vu, Titre.titre).all()
-    return render_template("catalogue.html", type_=type_, titres=titres,
+        requete = requete.filter(Titre.genre == genre_actif)
+    titres = requete.order_by(Titre.titre).all()
+
+    if current_user.is_authenticated:
+        # Les titres déjà vus passent en fin de liste
+        vus = ids_vus(current_user)
+        titres.sort(key=lambda t: t.id in vus)
+
+    return render_template("catalogue.html", type_=type_, titres=titres, vue=vue,
                            genres=liste_genres(type_), genre_actif=genre_actif)
 
 
 # ---------------------------------------------------------------------
 #  ACTION  POST /ajouter
-#  Enregistre un nouveau titre (formulaire du catalogue ou bouton « + Ajouter »
-#  de la recherche), avec recherche automatique de l'affiche.
+#  Ajoute un titre au catalogue commun (s'il n'y est pas déjà) ET à ma liste.
 # ---------------------------------------------------------------------
 @app.route("/ajouter", methods=["POST"])
+@login_required
 def ajouter():
-    """Ajoute un titre envoyé par un formulaire (catalogue ou recherche)."""
-    # request.form = les champs du formulaire (attribut name="..." des <input>)
-    titre = request.form.get("titre", "").strip()   # strip() enlève les espaces autour
+    titre = request.form.get("titre", "").strip()
     genre = request.form.get("genre", "").strip()
     type_ = request.form.get("type_", "film")
     annee = request.form.get("annee")
     affiche = request.form.get("affiche") or None
 
     # On revérifie côté serveur : le "required" du HTML se contourne facilement
-    if not titre or not genre:
+    if not titre or not genre or type_ not in ("film", "serie"):
         flash("Le titre et le genre sont obligatoires.", "erreur")
-        return redirect(url_for("catalogue", type_=type_))
+        return redirect(url_for("catalogue", type_="film" if type_ not in ("film", "serie") else type_))
 
-    annee = int(annee) if annee else None
+    annee = int(annee) if annee and annee.isdigit() else None
 
-    # Pas d'affiche fournie (ajout manuel) : on la cherche automatiquement sur TMDB
-    if not affiche:
-        affiche = chercher_affiche(titre, annee, type_)
+    # Le titre existe déjà dans le catalogue commun ? On le réutilise (pas de doublon)
+    existant = Titre.query.filter(db.func.lower(Titre.titre) == titre.lower(),
+                                  Titre.type == type_, Titre.annee == annee).first()
+    if existant:
+        nouveau = existant
+    else:
+        if not affiche:
+            affiche = chercher_affiche(titre, annee, type_)   # affiche automatique
+        nouveau = Titre(titre=titre, genre=genre, type=type_, annee=annee, affiche=affiche)
+        db.session.add(nouveau)
+        db.session.flush()   # flush : la base attribue l'id sans encore valider (commit)
 
-    nouveau = Titre(titre=titre, genre=genre, type=type_, annee=annee, affiche=affiche)
-    db.session.add(nouveau)   # prépare l'ajout
-    db.session.commit()       # enregistre vraiment dans la base
-    flash(f"« {titre} » ajouté à {genre}.", "succes")
+    if nouveau.id not in ids_envies(current_user):
+        db.session.add(Envie(utilisateur_id=current_user.id, titre_id=nouveau.id))
+    db.session.commit()
+    flash(f"« {nouveau.titre} » est dans ta liste.", "succes")
+    # Post/Redirect/Get : après un POST on redirige, pour éviter un double ajout
+    return redirect(url_for("catalogue", type_=type_, genre=nouveau.genre))
 
-    # Post/Redirect/Get : après un POST on redirige, pour éviter un double ajout si on actualise
-    return redirect(url_for("catalogue", type_=type_, genre=genre))
+
+# ---------------------------------------------------------------------
+#  ACTIONS  POST /ma-liste/ajouter/<id>  et  /ma-liste/retirer/<id>
+#  Ajouter un titre du catalogue commun à ma liste, ou l'en retirer.
+# ---------------------------------------------------------------------
+@app.route("/ma-liste/ajouter/<int:id>", methods=["POST"])
+@login_required
+def ajouter_a_ma_liste(id):
+    titre = db.get_or_404(Titre, id)
+    if titre.id not in ids_envies(current_user):
+        db.session.add(Envie(utilisateur_id=current_user.id, titre_id=titre.id))
+        db.session.commit()
+    flash(f"« {titre.titre} » ajouté à ta liste.", "succes")
+    return retour_apres_action(titre)
+
+
+@app.route("/ma-liste/retirer/<int:id>", methods=["POST"])
+@login_required
+def retirer_de_ma_liste(id):
+    titre = db.get_or_404(Titre, id)
+    Envie.query.filter_by(utilisateur_id=current_user.id, titre_id=titre.id).delete()
+    db.session.commit()
+    flash(f"« {titre.titre} » retiré de ta liste.", "succes")
+    return retour_apres_action(titre)
 
 
 # ---------------------------------------------------------------------
 #  PAGE  /tirage/<type_>  -> tirage.html
-#  Le cœur du projet : tire au sort un titre pas encore vu.
+#  Le cœur du projet. Connecté : tirage dans MA liste, parmi ce que je n'ai
+#  pas vu. Visiteur : tirage dans tout le catalogue (démonstration).
 # ---------------------------------------------------------------------
 @app.route("/tirage/<type_>")
 def tirage(type_):
-    """Le cœur du projet : choisit un titre non vu au hasard (dans un genre ou partout)."""
     genre = request.args.get("genre")
-    requete = Titre.query.filter_by(type=type_, vu=False)
+    requete = Titre.query.filter_by(type=type_)
+    if current_user.is_authenticated:
+        # Dans ma liste…
+        requete = requete.join(Envie).filter(Envie.utilisateur_id == current_user.id)
+        # …et que je n'ai PAS vu (sous-requête NOT EXISTS)
+        deja_vu = db.exists().where(Visionnage.titre_id == Titre.id,
+                                    Visionnage.utilisateur_id == current_user.id)
+        requete = requete.filter(~deja_vu)
     if genre:
-        requete = requete.filter_by(genre=genre)
-    # La base mélange les lignes au hasard (ORDER BY RANDOM()) et on prend la première.
-    # S'il ne reste rien, first() renvoie None et la page affiche "Plus rien à tirer !"
+        requete = requete.filter(Titre.genre == genre)
+    # La base mélange les lignes au hasard (ORDER BY RANDOM()) et on prend la première
     titre = requete.order_by(db.func.random()).first()
     return render_template("tirage.html", titre=titre, type_=type_, genre=genre)
 
 
 # ---------------------------------------------------------------------
 #  PAGE  /titre/<id>  -> detail.html
-#  Fiche détaillée d'un titre (clic sur une carte du catalogue).
+#  Fiche détaillée + (connecté) lesquels de mes amis l'ont déjà vu.
 # ---------------------------------------------------------------------
 @app.route("/titre/<int:id>")
 def detail(id):
-    """Page de détails d'un film ou d'une série (clic sur une carte du catalogue)."""
     titre = db.get_or_404(Titre, id)
     infos = details_tmdb(titre)   # None si TMDB ne répond pas : la page s'affiche quand même
 
@@ -461,125 +679,305 @@ def detail(id):
         titre.affiche = infos["affiche"]
         db.session.commit()
 
-    return render_template("detail.html", titre=titre, infos=infos, type_=titre.type)
+    amis_qui_ont_vu = []
+    if current_user.is_authenticated:
+        ids_amis = {a.id for a in amis_de(current_user)}
+        amis_qui_ont_vu = sorted({v.utilisateur.pseudo for v in titre.visionnages
+                                  if v.utilisateur_id in ids_amis})
+
+    return render_template("detail.html", titre=titre, infos=infos, type_=titre.type,
+                           amis_qui_ont_vu=amis_qui_ont_vu)
 
 
 # ---------------------------------------------------------------------
-#  FONCTION redirection_apres_action(titre)
-#  Choisit où revenir après « Je le regarde » / « Remettre » :
-#  sur la fiche détaillée ou sur le catalogue.
+#  FONCTION retour_apres_action(titre)
+#  Après une action, on revient sur la page d'où vient le bouton
+#  (champ caché « retour »), sinon sur le catalogue.
 # ---------------------------------------------------------------------
-def redirection_apres_action(titre):
-    """Après « Je le regarde » ou « Remettre » : on revient sur la fiche si le bouton
-    était sur la fiche (champ caché retour=detail), sinon sur le catalogue."""
-    if request.form.get("retour") == "detail":
+def retour_apres_action(titre):
+    retour = request.form.get("retour")
+    if retour == "detail":
         return redirect(url_for("detail", id=titre.id))
+    if retour == "historique":
+        return redirect(url_for("historique"))
+    if adresse_interne(retour):
+        return redirect(retour)
     return redirect(url_for("catalogue", type_=titre.type, genre=titre.genre))
 
 
 # ---------------------------------------------------------------------
 #  ACTION  POST /vu/<id>
-#  Bouton « Je le regarde » : marque le titre comme vu (il ne sera plus tiré).
+#  « Je le regarde » : ajoute le titre à MON historique (avec la date)
+#  et le retire de ma liste. Les autres utilisateurs ne sont pas concernés.
 # ---------------------------------------------------------------------
 @app.route("/vu/<int:id>", methods=["POST"])
+@login_required
 def marquer_vu(id):
-    """Bouton « Je le regarde » : retire le titre de la liste (sans le supprimer)."""
-    titre = db.get_or_404(Titre, id)   # page 404 propre si l'id n'existe pas
-    titre.vu = True                    # modifier l'attribut suffit…
-    db.session.commit()                # …puis commit() fait l'UPDATE
-    flash(f"Bon visionnage ! « {titre.titre} » est retiré de la liste.", "succes")
-    return redirection_apres_action(titre)
+    titre = db.get_or_404(Titre, id)
+    if titre.id not in ids_vus(current_user):
+        db.session.add(Visionnage(utilisateur_id=current_user.id, titre_id=titre.id))
+    Envie.query.filter_by(utilisateur_id=current_user.id, titre_id=titre.id).delete()
+    db.session.commit()
+    flash(f"Bon visionnage ! « {titre.titre} » est dans ton historique.", "succes")
+    return retour_apres_action(titre)
 
 
 # ---------------------------------------------------------------------
 #  ACTION  POST /remettre/<id>
-#  Bouton « Remettre » : le titre redevient tirable.
+#  Retire le titre de MON historique et le remet dans ma liste.
 # ---------------------------------------------------------------------
 @app.route("/remettre/<int:id>", methods=["POST"])
+@login_required
 def remettre(id):
-    """Bouton « Remettre » : le titre redevient tirable."""
     titre = db.get_or_404(Titre, id)
-    titre.vu = False
+    Visionnage.query.filter_by(utilisateur_id=current_user.id, titre_id=titre.id).delete()
+    if titre.id not in ids_envies(current_user):
+        db.session.add(Envie(utilisateur_id=current_user.id, titre_id=titre.id))
     db.session.commit()
-    return redirection_apres_action(titre)
+    flash(f"« {titre.titre} » est de retour dans ta liste.", "succes")
+    return retour_apres_action(titre)
 
 
 # ---------------------------------------------------------------------
 #  ACTION  POST /supprimer/<id>
-#  Bouton « Supprimer » : efface le titre de la base, définitivement.
+#  Supprime un titre du catalogue COMMUN : réservé à l'administrateur.
 # ---------------------------------------------------------------------
 @app.route("/supprimer/<int:id>", methods=["POST"])
+@login_required
 def supprimer(id):
-    """Suppression définitive (DELETE), irréversible."""
+    if not current_user.est_admin:
+        abort(403)   # 403 = interdit : connecté, mais pas le droit
     titre = db.get_or_404(Titre, id)
-    db.session.delete(titre)
+    db.session.delete(titre)   # cascade : ses envies et visionnages partent avec
     db.session.commit()
-    flash(f"« {titre.titre} » supprimé.", "succes")
-    return redirect(url_for("catalogue", type_=titre.type))
+    flash(f"« {titre.titre} » supprimé du catalogue.", "succes")
+    return redirect(url_for("catalogue", type_=titre.type, vue="tout"))
+
+
+# ---------------------------------------------------------------------
+#  PAGE  /historique  -> historique.html
+#  Mes titres vus, du plus récent au plus ancien.
+# ---------------------------------------------------------------------
+@app.route("/historique")
+@login_required
+def historique():
+    vus = (Visionnage.query.filter_by(utilisateur_id=current_user.id)
+           .order_by(Visionnage.date.desc()).all())
+    return render_template("historique.html", visionnages=vus, page="historique",
+                           personne=current_user)
+
+
+# ---------------------------------------------------------------------
+#  PAGE  /amis  -> amis.html
+#  Mes amis, les demandes reçues et envoyées, et la recherche de pseudos.
+# ---------------------------------------------------------------------
+@app.route("/amis")
+@login_required
+def amis():
+    q = request.args.get("q", "").strip()
+    resultats = []
+    if q:
+        resultats = (Utilisateur.query
+                     .filter(Utilisateur.pseudo.ilike(f"%{q}%"), Utilisateur.id != current_user.id)
+                     .order_by(Utilisateur.pseudo).limit(20).all())
+    recues = Amitie.query.filter_by(destinataire_id=current_user.id, statut="attente").all()
+    envoyees = Amitie.query.filter_by(demandeur_id=current_user.id, statut="attente").all()
+    liens = {}
+    for u in resultats:
+        liens[u.id] = lien_amitie(current_user, u)
+    return render_template("amis.html", amis=amis_de(current_user), recues=recues,
+                           envoyees=envoyees, q=q, resultats=resultats, liens=liens, page="amis")
+
+
+# ---------------------------------------------------------------------
+#  ACTIONS  amis : demander, accepter, refuser / annuler / supprimer
+# ---------------------------------------------------------------------
+@app.route("/amis/demander/<int:id>", methods=["POST"])
+@login_required
+def demander_ami(id):
+    autre = db.get_or_404(Utilisateur, id)
+    if autre.id == current_user.id:
+        abort(400)
+    lien = lien_amitie(current_user, autre)
+    if lien is None:
+        db.session.add(Amitie(demandeur_id=current_user.id, destinataire_id=autre.id))
+        db.session.commit()
+        flash(f"Demande envoyée à {autre.pseudo}.", "succes")
+    elif lien.statut == "attente" and lien.destinataire_id == current_user.id:
+        # Il m'avait déjà demandé : on accepte directement
+        lien.statut = "acceptee"
+        db.session.commit()
+        flash(f"Toi et {autre.pseudo} êtes maintenant amis.", "succes")
+    return redirect(url_for("amis", q=request.form.get("q", "")))
+
+
+@app.route("/amis/accepter/<int:id>", methods=["POST"])
+@login_required
+def accepter_ami(id):
+    lien = db.get_or_404(Amitie, id)
+    if lien.destinataire_id != current_user.id:   # seul le destinataire peut accepter
+        abort(403)
+    lien.statut = "acceptee"
+    db.session.commit()
+    flash(f"Toi et {lien.demandeur.pseudo} êtes maintenant amis.", "succes")
+    return redirect(url_for("amis"))
+
+
+@app.route("/amis/refuser/<int:id>", methods=["POST"])
+@login_required
+def refuser_ami(id):
+    """Refuser une demande, annuler la sienne, ou retirer un ami."""
+    lien = db.get_or_404(Amitie, id)
+    if current_user.id not in (lien.demandeur_id, lien.destinataire_id):
+        abort(403)
+    db.session.delete(lien)
+    db.session.commit()
+    flash("C'est fait.", "succes")
+    return redirect(url_for("amis"))
+
+
+# ---------------------------------------------------------------------
+#  PAGE  /profil/<pseudo>  -> profil.html
+#  L'historique d'un ami. Visible seulement par lui-même et ses amis.
+# ---------------------------------------------------------------------
+@app.route("/profil/<pseudo>")
+@login_required
+def profil(pseudo):
+    personne = Utilisateur.query.filter_by(pseudo=pseudo).first_or_404()
+    if personne.id != current_user.id and not sont_amis(current_user, personne):
+        abort(403)   # pas ami : pas le droit de voir son historique
+    vus = (Visionnage.query.filter_by(utilisateur_id=personne.id)
+           .order_by(Visionnage.date.desc()).limit(100).all())
+    nb_liste = Envie.query.filter_by(utilisateur_id=personne.id).count()
+    return render_template("profil.html", personne=personne, visionnages=vus, nb_liste=nb_liste)
+
+
+# ---------------------------------------------------------------------
+#  PAGE + ACTION  /inscription  -> inscription.html
+#  Création de compte, avec code d'invitation. Le 1er compte devient
+#  administrateur et récupère les titres de l'ancienne version.
+# ---------------------------------------------------------------------
+FORMAT_PSEUDO = re.compile(r"^[A-Za-z0-9_-]{3,30}$")   # lettres, chiffres, _ et -, 3 à 30
+
+@app.route("/inscription", methods=["GET", "POST"])
+def inscription():
+    if current_user.is_authenticated:
+        return redirect(url_for("accueil"))
+    if request.method == "POST":
+        pseudo = request.form.get("pseudo", "").strip()
+        mdp = request.form.get("mot_de_passe", "")
+        confirmation = request.form.get("confirmation", "")
+        code = request.form.get("code", "")
+
+        erreur = None
+        if CODE_INVITATION and not hmac.compare_digest(code, CODE_INVITATION):
+            erreur = "Code d'invitation incorrect."
+        elif not FORMAT_PSEUDO.match(pseudo):
+            erreur = "Pseudo : 3 à 30 caractères (lettres, chiffres, _ ou -)."
+        elif len(mdp) < 8:
+            erreur = "Le mot de passe doit faire au moins 8 caractères."
+        elif mdp != confirmation:
+            erreur = "Les deux mots de passe sont différents."
+        elif Utilisateur.query.filter(db.func.lower(Utilisateur.pseudo) == pseudo.lower()).first():
+            erreur = "Ce pseudo est déjà pris."
+
+        if erreur:
+            flash(erreur, "erreur")
+            return render_template("inscription.html", pseudo=pseudo, page="inscription")
+
+        premier = Utilisateur.query.count() == 0
+        nouveau = Utilisateur(pseudo=pseudo, est_admin=premier)
+        nouveau.definir_mot_de_passe(mdp)
+        db.session.add(nouveau)
+        db.session.flush()
+        if premier:
+            rattacher_donnees_existantes(nouveau)
+        db.session.commit()
+        login_user(nouveau, remember=True)
+        flash(f"Bienvenue {pseudo} !", "succes")
+        return redirect(url_for("accueil"))
+    return render_template("inscription.html", page="inscription")
+
+
+# ---------------------------------------------------------------------
+#  PAGE + ACTION  /connexion  -> connexion.html
+# ---------------------------------------------------------------------
+@app.route("/connexion", methods=["GET", "POST"])
+def connexion():
+    if current_user.is_authenticated:
+        return redirect(url_for("accueil"))
+    if request.method == "POST":
+        pseudo = request.form.get("pseudo", "").strip()
+        mdp = request.form.get("mot_de_passe", "")
+        utilisateur = Utilisateur.query.filter(db.func.lower(Utilisateur.pseudo) == pseudo.lower()).first()
+        # Même message que le pseudo existe ou non : on ne révèle pas quels comptes existent
+        if utilisateur is None or not utilisateur.verifier_mot_de_passe(mdp):
+            flash("Pseudo ou mot de passe incorrect.", "erreur")
+            return render_template("connexion.html", pseudo=pseudo, page="connexion")
+        login_user(utilisateur, remember=True)   # remember : reste connecté plusieurs jours
+        flash(f"Content de te revoir, {utilisateur.pseudo} !", "succes")
+        suivant = request.args.get("next")
+        return redirect(suivant if adresse_interne(suivant) else url_for("accueil"))
+    return render_template("connexion.html", page="connexion")
+
+
+@app.route("/deconnexion", methods=["POST"])
+@login_required
+def deconnexion():
+    logout_user()
+    flash("Tu es déconnecté.", "succes")
+    return redirect(url_for("accueil"))
 
 
 # ---------------------------------------------------------------------
 #  PAGE  /recherche  -> recherche.html
-#  Recherche sur TMDB avec affiches, et ajout en un clic.
+#  Recherche sur TMDB avec affiches, et ajout à ma liste en un clic.
 # ---------------------------------------------------------------------
 @app.route("/recherche")
 def recherche():
-    """Page Rechercher : résultats TMDB avec affiche, ajoutables en un clic."""
     q = request.args.get("q", "").strip()
     type_ = request.args.get("type_", "film")
     resultats = []
-
     if q:
         try:
             resultats = rechercher_tmdb(q, type_)
         except requests.RequestException:
-            # Mauvaise clé, pas d'internet… : message rouge au lieu d'un plantage
             flash("Impossible de joindre TMDB. Vérifie ta connexion et ta clé API.", "erreur")
-
     return render_template("recherche.html", q=q, type_=type_, resultats=resultats,
                            genres=liste_genres(type_), page="recherche")
 
 
 # ---------------------------------------------------------------------
-#  ACTION  /connexion
-#  Le propriétaire clique sur « Connexion » : le navigateur demande le mot
-#  de passe, puis l'envoie automatiquement sur toutes les pages suivantes.
-# ---------------------------------------------------------------------
-@app.route("/connexion")
-def connexion():
-    if not est_admin():
-        return demander_mot_de_passe()
-    flash("Connecté : tu peux ajouter, retirer et supprimer des titres.", "succes")
-    return redirect(url_for("accueil"))
-
-
-# ---------------------------------------------------------------------
-#  DONNÉES  /suggestions  -> JSON
-#  Utilisée par l'autocomplétion (JavaScript de base.html) pendant la frappe.
-#  Renvoie des données JSON, pas une page HTML.
+#  DONNÉES  /suggestions  -> JSON (autocomplétion, JavaScript de base.html)
 # ---------------------------------------------------------------------
 @app.route("/suggestions")
 def suggestions():
-    """Autocomplétion : renvoie du JSON (des données, pas une page HTML).
-    Le JavaScript de base.html l'appelle pendant que tu tapes : /suggestions?q=dun&type_=film"""
     q = request.args.get("q", "").strip()
     type_ = request.args.get("type_", "film")
-    if len(q) < 2:              # inutile d'interroger TMDB pour 1 seule lettre
+    if len(q) < 2:
         return jsonify([])
     try:
         return jsonify(rechercher_tmdb(q, type_, limite=6))
     except requests.RequestException:
-        return jsonify([])      # en cas d'erreur, simplement aucune suggestion
+        return jsonify([])
+
+
+# ---------------------------------------------------------------------
+#  DONNÉES  /sante  -> "ok"
+#  Page ultra légère pour le workflow de réveil (GitHub Actions) : elle ne
+#  touche PAS à la base, donc la base Neon peut continuer à se mettre en veille.
+# ---------------------------------------------------------------------
+@app.route("/sante")
+def sante():
+    return "ok", 200, {"Content-Type": "text/plain; charset=utf-8"}
 
 
 # #####################################################################
 #
-#   PARTIE 3 — LANCEMENT DU SERVEUR
-#   Seulement si on exécute CE fichier directement (python Python\app.py),
-#   pas quand il est importé par import_csv.py ou affiches.py.
+#   PARTIE 4 — LANCEMENT DU SERVEUR
+#   En ligne, ce bloc n'est pas utilisé : c'est gunicorn qui lance l'application
+#   (commande Render : gunicorn --chdir Python app:app).
 #
 # #####################################################################
-# En ligne, ce bloc n'est PAS utilisé : c'est gunicorn qui lance l'application
-# (commande de démarrage sur Render : gunicorn --chdir Python app:app).
 if __name__ == "__main__":
-    app.run(debug=True)   # debug=True : rechargement auto + erreurs détaillées (local uniquement)   # debug=True : rechargement auto + erreurs détaillées (local uniquement)
+    app.run(debug=True)   # debug=True : rechargement auto + erreurs détaillées (local uniquement)

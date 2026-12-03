@@ -1,9 +1,9 @@
 {# =====================================================================
    PAGE CATALOGUE : catalogue.html  —  adresse : /catalogue/film ou /catalogue/serie
-   Affiche tous les titres d'un type, filtrables par genre (?genre=Horreur).
-   Cliquer sur une carte ouvre sa fiche détaillée. À droite : formulaire
-   d'ajout avec autocomplétion TMDB.
-   Variables reçues (route catalogue) : type_, titres, genres, genre_actif
+   Deux vues : « Ma liste » (connecté) et « Tout le catalogue » (?vue=tout),
+   filtrables par genre (?genre=Horreur). Cliquer sur une carte ouvre sa fiche.
+   À droite : formulaire d'ajout (connecté) avec autocomplétion TMDB.
+   Variables reçues (route catalogue) : type_, titres, vue, genres, genre_actif
    ===================================================================== #}
 {% extends "base.html" %}
 
@@ -11,17 +11,25 @@
 
 {% block contenu %}
 <div class="titre-page">
-    <h1>{{ 'Mes films' if type_ == 'film' else 'Mes séries' }}</h1>
+    <h1>{% if vue == 'liste' %}{{ 'Ma liste de films' if type_ == 'film' else 'Ma liste de séries' }}{% else %}{{ 'Tous les films' if type_ == 'film' else 'Toutes les séries' }}{% endif %}</h1>
     <a href="{{ url_for('tirage', type_=type_, genre=genre_actif) }}" class="btn btn-principal btn-grand">
         🎲 Tirer au sort{% if genre_actif %} · {{ genre_actif }}{% endif %}
     </a>
 </div>
 
+{# Onglets : ma liste / tout le catalogue (seulement si connecté) #}
+{% if current_user.is_authenticated %}
+<nav class="onglets">
+    <a href="{{ url_for('catalogue', type_=type_, vue='liste', genre=genre_actif) }}" class="{{ 'actif' if vue == 'liste' }}">Ma liste</a>
+    <a href="{{ url_for('catalogue', type_=type_, vue='tout', genre=genre_actif) }}" class="{{ 'actif' if vue == 'tout' }}">Tout le catalogue</a>
+</nav>
+{% endif %}
+
 {# Filtres par genre #}
 <nav class="genres">
-    <a href="{{ url_for('catalogue', type_=type_) }}" class="puce {{ 'actif' if not genre_actif }}">Tous</a>
+    <a href="{{ url_for('catalogue', type_=type_, vue=vue) }}" class="puce {{ 'actif' if not genre_actif }}">Tous</a>
     {% for genre in genres %}
-        <a href="{{ url_for('catalogue', type_=type_, genre=genre) }}"
+        <a href="{{ url_for('catalogue', type_=type_, vue=vue, genre=genre) }}"
            class="puce {{ 'actif' if genre == genre_actif }}">{{ genre }}</a>
     {% endfor %}
 </nav>
@@ -30,11 +38,11 @@
     {# Liste des titres #}
     <section class="grille">
         {% for t in titres %}
-            <article class="carte-titre {{ 'deja-vu' if t.vu }}">
+            <article class="carte-titre {{ 'deja-vu' if deja_vu(t) }}">
                 {# Toute la carte (affiche + titre) mène à la fiche détaillée #}
                 <a href="{{ url_for('detail', id=t.id) }}" class="carte-titre__lien">
                     {% if t.affiche %}
-                        <img src="{{ t.affiche }}" alt="Affiche de {{ t.titre }}" class="affiche">
+                        <img src="{{ t.affiche }}" alt="Affiche de {{ t.titre }}" class="affiche" loading="lazy">
                     {% else %}
                         <div class="affiche affiche-vide">{{ t.titre[0] }}</div>
                     {% endif %}
@@ -43,31 +51,44 @@
                         <p>{{ t.annee or '' }} · <span class="badge">{{ t.genre }}</span></p>
                     </div>
                 </a>
-                {# Boutons de modification : seulement pour le propriétaire #}
-                {% if admin %}
+                {# Boutons : seulement pour un utilisateur connecté #}
+                {% if current_user.is_authenticated %}
                 <div class="carte-titre__actions">
-                    {% if t.vu %}
+                    {% if deja_vu(t) %}
                         <form method="post" action="{{ url_for('remettre', id=t.id) }}">
-                            <button class="lien">↺ Remettre</button>
+                            <input type="hidden" name="retour" value="{{ request.full_path }}">
+                            <button class="lien">↺ Pas vu</button>
+                        </form>
+                    {% elif dans_ma_liste(t) %}
+                        <form method="post" action="{{ url_for('retirer_de_ma_liste', id=t.id) }}">
+                            <input type="hidden" name="retour" value="{{ request.full_path }}">
+                            <button class="lien">− Retirer</button>
+                        </form>
+                    {% else %}
+                        <form method="post" action="{{ url_for('ajouter_a_ma_liste', id=t.id) }}">
+                            <input type="hidden" name="retour" value="{{ request.full_path }}">
+                            <button class="lien lien-accent">+ Ma liste</button>
                         </form>
                     {% endif %}
+                    {% if current_user.est_admin %}
                     <form method="post" action="{{ url_for('supprimer', id=t.id) }}"
-                          data-message="Supprimer « {{ t.titre }} » définitivement ?"
+                          data-message="Supprimer « {{ t.titre }} » du catalogue commun ?"
                           onsubmit="return confirm(this.dataset.message);">
                         <button class="lien lien-danger">Supprimer</button>
                     </form>
+                    {% endif %}
                 </div>
                 {% endif %}
             </article>
         {% else %}
-            <p class="vide">Aucun titre dans cette liste pour l'instant. Ajoute-en un avec le formulaire !</p>
+            <p class="vide">{% if vue == 'liste' %}Ta liste est vide pour l'instant. Pioche dans <a href="{{ url_for('catalogue', type_=type_, vue='tout') }}">tout le catalogue</a> ou ajoute un titre avec le formulaire.{% else %}Aucun titre ici pour l'instant.{% endif %}</p>
         {% endfor %}
     </section>
 
-    {# Formulaire d'ajout (propriétaire) ou message pour les visiteurs #}
-    {% if admin %}
+    {# Formulaire d'ajout (connecté) ou message pour les visiteurs #}
+    {% if current_user.is_authenticated %}
     <aside class="panneau">
-        <h2>Ajouter un titre</h2>
+        <h2>Ajouter à ma liste</h2>
         <form method="post" action="{{ url_for('ajouter') }}" class="formulaire">
             <input type="hidden" name="type_" value="{{ type_ }}">
 
@@ -95,9 +116,11 @@
     {% else %}
     <aside class="panneau">
         <h2>Mode visiteur</h2>
-        <p class="astuce">Tu peux parcourir les listes, ouvrir les fiches et lancer des tirages.
-           L'ajout et la suppression de titres sont réservés au propriétaire du site.</p>
+        <p class="astuce">Tu peux parcourir le catalogue, ouvrir les fiches et lancer des tirages.
+           Pour avoir ta propre liste, un historique et des amis, il faut un compte
+           (sur invitation).</p>
         <a href="{{ url_for('tirage', type_=type_, genre=genre_actif) }}" class="btn btn-principal">🎲 Lancer un tirage</a>
+        <a href="{{ url_for('connexion') }}" class="btn btn-secondaire">Se connecter</a>
     </aside>
     {% endif %}
 </div>

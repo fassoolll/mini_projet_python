@@ -1,0 +1,24 @@
+{# =====================================================================
+   PAGE CONNEXION : connexion.html  —  adresse : /connexion
+   Formulaire pseudo + mot de passe. Envoi en POST vers la même adresse.
+   Variables reçues (route connexion) : pseudo (en cas d'erreur)
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}Connexion · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+<section class="carte-auth">
+    <h1>Connexion</h1>
+    <form method="post" class="formulaire">
+        <label for="pseudo">Pseudo</label>
+        <input type="text" id="pseudo" name="pseudo" required autocomplete="username" value="{{ pseudo or '' }}">
+
+        <label for="mot_de_passe">Mot de passe</label>
+        <input type="password" id="mot_de_passe" name="mot_de_passe" required autocomplete="current-password">
+
+        <button type="submit" class="btn btn-principal">Se connecter</button>
+    </form>
+    <p class="astuce">Pas encore de compte ? <a href="{{ url_for('inscription') }}">Inscris-toi</a> (code d'invitation demandé).</p>
+</section>
+{% endblock %}

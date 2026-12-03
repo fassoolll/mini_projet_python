@@ -1,0 +1,43 @@
+{# =====================================================================
+   PAGE PROFIL : profil.html  —  adresse : /profil/<pseudo>
+   L'historique d'un ami (visible seulement par lui et ses amis).
+   Variables reçues (route profil) : personne, visionnages, nb_liste
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}{{ personne.pseudo }} · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+<a href="{{ url_for('amis') }}" class="retour">← Mes amis</a>
+<div class="titre-page">
+    <h1>{{ personne.pseudo }}</h1>
+    <p class="astuce">{{ visionnages | length }} titre{{ 's' if visionnages | length > 1 }} vu{{ 's' if visionnages | length > 1 }} · {{ nb_liste }} dans sa liste</p>
+</div>
+
+<section class="liste-lignes">
+    {% for v in visionnages %}
+        <article class="ligne">
+            <a href="{{ url_for('detail', id=v.titre.id) }}" class="ligne__lien">
+                {% if v.titre.affiche %}
+                    <img src="{{ v.titre.affiche }}" alt="" class="ligne__affiche" loading="lazy">
+                {% else %}
+                    <div class="ligne__affiche affiche-vide">{{ v.titre.titre[0] }}</div>
+                {% endif %}
+                <div>
+                    <h3>{{ v.titre.titre }}</h3>
+                    <p>{{ 'Film' if v.titre.type == 'film' else 'Série' }} · {{ v.titre.genre }}</p>
+                </div>
+            </a>
+            <span class="ligne__date">vu le {{ v.date.strftime('%d/%m/%Y') }}</span>
+            {% if not deja_vu(v.titre) and not dans_ma_liste(v.titre) %}
+                <form method="post" action="{{ url_for('ajouter_a_ma_liste', id=v.titre.id) }}">
+                    <input type="hidden" name="retour" value="{{ request.path }}">
+                    <button class="lien lien-accent">+ Ma liste</button>
+                </form>
+            {% endif %}
+        </article>
+    {% else %}
+        <p class="vide">{{ personne.pseudo }} n'a encore rien regardé.</p>
+    {% endfor %}
+</section>
+{% endblock %}

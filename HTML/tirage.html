@@ -27,7 +27,7 @@
             </p>
 
             <div class="boutons">
-                {% if admin %}
+                {% if current_user.is_authenticated %}
                 <form method="post" action="{{ url_for('marquer_vu', id=titre.id) }}">
                     <button class="btn btn-principal btn-grand">✓ Je le regarde</button>
                 </form>
@@ -35,8 +35,10 @@
                 <a href="{{ url_for('tirage', type_=type_, genre=genre) }}" class="btn btn-secondaire btn-grand">🎲 Relancer</a>
                 <a href="{{ url_for('detail', id=titre.id) }}" class="btn btn-secondaire btn-grand">ℹ Plus d'infos</a>
             </div>
-            {% if admin %}
-            <p class="astuce">« Je le regarde » le retire de la liste. « Relancer » ne retire rien.</p>
+            {% if current_user.is_authenticated %}
+            <p class="astuce">« Je le regarde » l'ajoute à ton historique et le retire de ta liste. « Relancer » ne change rien.</p>
+            {% else %}
+            <p class="astuce">Mode visiteur : tirage dans tout le catalogue. <a href="{{ url_for('connexion') }}">Connecte-toi</a> pour tirer dans ta propre liste.</p>
             {% endif %}
         </div>
     </section>
@@ -45,7 +47,7 @@
     <section class="etat-vide">
         <span class="carte-choix__icone">🍿</span>
         <h1>Plus rien à tirer !</h1>
-        <p>Tu as tout vu{% if genre %} dans « {{ genre }} »{% endif %}. Ajoute de nouveaux titres ou remets-en dans la liste.</p>
+        <p>{% if current_user.is_authenticated %}Plus aucun titre non vu dans ta liste{% else %}Aucun titre{% endif %}{% if genre %} dans « {{ genre }} »{% endif %}. Ajoute des titres depuis <a href="{{ url_for('catalogue', type_=type_, vue='tout') }}">tout le catalogue</a> ou la recherche.</p>
         <a href="{{ url_for('catalogue', type_=type_) }}" class="btn btn-principal">Retour à mes listes</a>
     </section>
 {% endif %}

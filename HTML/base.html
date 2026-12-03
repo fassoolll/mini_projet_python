@@ -20,12 +20,20 @@
     <header class="entete">
         <a href="{{ url_for('accueil') }}" class="logo">Ce Soir <span>On Regarde</span></a>
         <nav class="menu">
-            <a href="{{ url_for('catalogue', type_='film') }}" class="{{ 'actif' if type_ == 'film' and page != 'recherche' }}">Films</a>
-            <a href="{{ url_for('catalogue', type_='serie') }}" class="{{ 'actif' if type_ == 'serie' and page != 'recherche' }}">Séries</a>
+            <a href="{{ url_for('catalogue', type_='film') }}" class="{{ 'actif' if type_ == 'film' and not page }}">Films</a>
+            <a href="{{ url_for('catalogue', type_='serie') }}" class="{{ 'actif' if type_ == 'serie' and not page }}">Séries</a>
             <a href="{{ url_for('recherche') }}" class="{{ 'actif' if page == 'recherche' }}">Rechercher</a>
-            {# Lien de connexion visible seulement pour les visiteurs #}
-            {% if not admin %}
-                <a href="{{ url_for('connexion') }}" class="lien-connexion">Connexion</a>
+            {% if current_user.is_authenticated %}
+                {# Menu d'un utilisateur connecté #}
+                <a href="{{ url_for('historique') }}" class="{{ 'actif' if page == 'historique' }}">Historique</a>
+                <a href="{{ url_for('amis') }}" class="{{ 'actif' if page == 'amis' }}">Amis{% if nb_demandes() %} <span class="pastille">{{ nb_demandes() }}</span>{% endif %}</a>
+                <form method="post" action="{{ url_for('deconnexion') }}" class="form-menu">
+                    <button class="lien-menu" title="Se déconnecter">{{ current_user.pseudo }} · Déconnexion</button>
+                </form>
+            {% else %}
+                {# Menu d'un visiteur #}
+                <a href="{{ url_for('connexion') }}" class="lien-connexion {{ 'actif' if page == 'connexion' }}">Connexion</a>
+                <a href="{{ url_for('inscription') }}" class="{{ 'actif' if page == 'inscription' }}">Inscription</a>
             {% endif %}
         </nav>
     </header>

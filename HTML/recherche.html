@@ -41,14 +41,14 @@
                     <p>{{ r.annee or '' }}</p>
                 </div>
                 {# Mini-formulaire caché : envoie le résultat vers la route ajouter #}
-                {% if admin %}
+                {% if current_user.is_authenticated %}
                 <form method="post" action="{{ url_for('ajouter') }}" class="ajout-rapide">
                     <input type="hidden" name="type_" value="{{ type_ }}">
                     <input type="hidden" name="titre" value="{{ r.titre }}">
                     <input type="hidden" name="annee" value="{{ r.annee or '' }}">
                     <input type="hidden" name="affiche" value="{{ r.affiche or '' }}">
                     <input type="text" name="genre" list="liste-genres" value="{{ r.genre or '' }}" required placeholder="Genre">
-                    <button class="btn btn-principal">+ Ajouter</button>
+                    <button class="btn btn-principal">+ Ma liste</button>
                 </form>
                 {% endif %}
             </article>

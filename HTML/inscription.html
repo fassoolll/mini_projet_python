@@ -1,0 +1,33 @@
+{# =====================================================================
+   PAGE INSCRIPTION : inscription.html  —  adresse : /inscription
+   Création de compte : pseudo, mot de passe (2 fois) et code d'invitation.
+   Variables reçues (route inscription) : pseudo (en cas d'erreur)
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}Inscription · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+<section class="carte-auth">
+    <h1>Créer un compte</h1>
+    <form method="post" class="formulaire">
+        <label for="pseudo">Pseudo</label>
+        <input type="text" id="pseudo" name="pseudo" required minlength="3" maxlength="30"
+               pattern="[A-Za-z0-9_\-]+" autocomplete="username" value="{{ pseudo or '' }}"
+               placeholder="Lettres, chiffres, _ ou -">
+
+        <label for="mot_de_passe">Mot de passe</label>
+        <input type="password" id="mot_de_passe" name="mot_de_passe" required minlength="8" autocomplete="new-password"
+               placeholder="8 caractères minimum">
+
+        <label for="confirmation">Confirme le mot de passe</label>
+        <input type="password" id="confirmation" name="confirmation" required minlength="8" autocomplete="new-password">
+
+        <label for="code">Code d'invitation</label>
+        <input type="password" id="code" name="code" autocomplete="off" placeholder="Donné par le propriétaire du site">
+
+        <button type="submit" class="btn btn-principal">Créer mon compte</button>
+    </form>
+    <p class="astuce">Déjà un compte ? <a href="{{ url_for('connexion') }}">Connecte-toi</a>.</p>
+</section>
+{% endblock %}

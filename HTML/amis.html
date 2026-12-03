@@ -1,0 +1,98 @@
+{# =====================================================================
+   PAGE AMIS : amis.html  —  adresse : /amis (?q=pseudo pour chercher)
+   Recherche de pseudos, demandes reçues (accepter / refuser), demandes
+   envoyées (annuler) et liste d'amis (voir son historique / retirer).
+   Variables reçues (route amis) : amis, recues, envoyees, q, resultats, liens
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}Mes amis · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+<div class="titre-page">
+    <h1>Mes amis</h1>
+</div>
+
+<div class="mise-en-page">
+    <div>
+        {# Demandes reçues #}
+        {% if recues %}
+        <h2 class="sous-titre-section">Demandes reçues</h2>
+        <section class="liste-lignes">
+            {% for d in recues %}
+            <article class="ligne">
+                <span class="ligne__pseudo">{{ d.demandeur.pseudo }}</span>
+                <form method="post" action="{{ url_for('accepter_ami', id=d.id) }}">
+                    <button class="btn btn-principal btn-petit">Accepter</button>
+                </form>
+                <form method="post" action="{{ url_for('refuser_ami', id=d.id) }}">
+                    <button class="lien lien-danger">Refuser</button>
+                </form>
+            </article>
+            {% endfor %}
+        </section>
+        {% endif %}
+
+        {# Amis #}
+        <h2 class="sous-titre-section">Amis ({{ amis | length }})</h2>
+        <section class="liste-lignes">
+            {% for a in amis %}
+            <article class="ligne">
+                <a href="{{ url_for('profil', pseudo=a.pseudo) }}" class="ligne__pseudo">{{ a.pseudo }}</a>
+                <a href="{{ url_for('profil', pseudo=a.pseudo) }}" class="lien">Voir son historique →</a>
+            </article>
+            {% else %}
+            <p class="vide">Pas encore d'amis. Cherche leur pseudo à droite.</p>
+            {% endfor %}
+        </section>
+
+        {# Demandes envoyées #}
+        {% if envoyees %}
+        <h2 class="sous-titre-section">Demandes envoyées</h2>
+        <section class="liste-lignes">
+            {% for d in envoyees %}
+            <article class="ligne">
+                <span class="ligne__pseudo">{{ d.destinataire.pseudo }}</span>
+                <span class="ligne__date">en attente</span>
+                <form method="post" action="{{ url_for('refuser_ami', id=d.id) }}">
+                    <button class="lien">Annuler</button>
+                </form>
+            </article>
+            {% endfor %}
+        </section>
+        {% endif %}
+    </div>
+
+    {# Recherche de pseudos #}
+    <aside class="panneau">
+        <h2>Ajouter un ami</h2>
+        <form method="get" action="{{ url_for('amis') }}" class="formulaire">
+            <label for="q">Pseudo</label>
+            <input type="text" id="q" name="q" value="{{ q }}" placeholder="Ex : lucas" required>
+            <button class="btn btn-principal">Chercher</button>
+        </form>
+        {% if q %}
+            <div class="resultats-pseudos">
+            {% for u in resultats %}
+                {% set lien = liens[u.id] %}
+                <div class="ligne ligne-compacte">
+                    <span class="ligne__pseudo">{{ u.pseudo }}</span>
+                    {% if lien and lien.statut == 'acceptee' %}
+                        <span class="badge badge-vu">Ami</span>
+                    {% elif lien and lien.demandeur_id == current_user.id %}
+                        <span class="ligne__date">demande envoyée</span>
+                    {% else %}
+                        <form method="post" action="{{ url_for('demander_ami', id=u.id) }}">
+                            <input type="hidden" name="q" value="{{ q }}">
+                            <button class="btn btn-principal btn-petit">{{ 'Accepter' if lien else '+ Ajouter' }}</button>
+                        </form>
+                    {% endif %}
+                </div>
+            {% else %}
+                <p class="astuce">Aucun pseudo trouvé pour « {{ q }} ».</p>
+            {% endfor %}
+            </div>
+        {% endif %}
+    </aside>
+</div>
+{% endblock %}

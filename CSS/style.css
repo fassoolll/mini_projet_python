@@ -448,3 +448,52 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 /* ---------- Mode visiteur ---------- */
 .menu a.lien-connexion { border: 1px solid var(--bordure); }
 .panneau .btn { margin-top: 1rem; }
+
+/* ---------- Comptes : menu, onglets, connexion, listes ---------- */
+.form-menu { display: inline; }
+.lien-menu {
+    background: none; border: 1px solid var(--bordure); color: var(--texte-doux);
+    padding: .45rem .9rem; border-radius: 999px; font: inherit; font-weight: 500; cursor: pointer;
+}
+.lien-menu:hover { color: var(--texte); background: var(--fond-carte-2); }
+.pastille {
+    display: inline-grid; place-items: center; min-width: 1.3rem; height: 1.3rem; padding: 0 .3rem;
+    border-radius: 999px; background: var(--rouge); color: #fff; font-size: .75rem; font-weight: 700;
+}
+.menu { flex-wrap: wrap; align-items: center; }
+
+.onglets { display: flex; gap: .3rem; margin-bottom: 1.2rem; border-bottom: 1px solid var(--bordure); }
+.onglets a {
+    padding: .6rem 1.1rem; color: var(--texte-doux); font-weight: 600;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.onglets a:hover { color: var(--texte); text-decoration: none; }
+.onglets a.actif { color: var(--accent); border-bottom-color: var(--accent); }
+
+.lien-accent { color: var(--accent); font-weight: 600; }
+
+.carte-auth {
+    max-width: 420px; margin: 2rem auto; background: var(--fond-carte);
+    border: 1px solid var(--bordure); border-radius: var(--rayon); padding: 2rem;
+}
+.carte-auth h1 { font-size: 2.6rem; margin-bottom: .5rem; }
+
+.sous-titre-section { margin: 1.5rem 0 .8rem; font-size: 1.5rem; }
+.sous-titre-section:first-child { margin-top: 0; }
+
+.liste-lignes { display: flex; flex-direction: column; gap: .6rem; }
+.ligne {
+    display: flex; align-items: center; gap: 1rem; padding: .7rem 1rem;
+    background: var(--fond-carte); border: 1px solid var(--bordure); border-radius: var(--rayon);
+}
+.ligne-compacte { padding: .5rem .7rem; margin-top: .5rem; }
+.ligne__lien { display: flex; align-items: center; gap: 1rem; flex: 1; color: inherit; min-width: 0; }
+.ligne__lien:hover { text-decoration: none; }
+.ligne__lien:hover h3 { color: var(--accent); }
+.ligne__lien p { color: var(--texte-doux); font-size: .85rem; }
+.ligne__affiche { width: 46px; height: 69px; object-fit: cover; border-radius: 6px; flex-shrink: 0; font-size: 1.6rem; }
+.ligne__pseudo { flex: 1; font-weight: 600; color: var(--texte); }
+.ligne__date { color: var(--texte-doux); font-size: .85rem; white-space: nowrap; }
+.btn-petit { padding: .4rem .9rem; font-size: .85rem; }
+.fiche__amis { color: var(--accent); margin-bottom: 1rem; font-weight: 500; }
+.panneau .btn + .btn { margin-left: .4rem; }
