@@ -444,3 +444,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
     .fiche { grid-template-columns: 1fr; }
     .fiche__affiche { max-width: 240px; }
 }
+
+/* ---------- Mode visiteur ---------- */
+.menu a.lien-connexion { border: 1px solid var(--bordure); }
+.panneau .btn { margin-top: 1rem; }

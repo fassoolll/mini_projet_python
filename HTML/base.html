@@ -23,6 +23,10 @@
             <a href="{{ url_for('catalogue', type_='film') }}" class="{{ 'actif' if type_ == 'film' and page != 'recherche' }}">Films</a>
             <a href="{{ url_for('catalogue', type_='serie') }}" class="{{ 'actif' if type_ == 'serie' and page != 'recherche' }}">Séries</a>
             <a href="{{ url_for('recherche') }}" class="{{ 'actif' if page == 'recherche' }}">Rechercher</a>
+            {# Lien de connexion visible seulement pour les visiteurs #}
+            {% if not admin %}
+                <a href="{{ url_for('connexion') }}" class="lien-connexion">Connexion</a>
+            {% endif %}
         </nav>
     </header>
 

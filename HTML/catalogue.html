@@ -43,6 +43,8 @@
                         <p>{{ t.annee or '' }} · <span class="badge">{{ t.genre }}</span></p>
                     </div>
                 </a>
+                {# Boutons de modification : seulement pour le propriétaire #}
+                {% if admin %}
                 <div class="carte-titre__actions">
                     {% if t.vu %}
                         <form method="post" action="{{ url_for('remettre', id=t.id) }}">
@@ -55,13 +57,15 @@
                         <button class="lien lien-danger">Supprimer</button>
                     </form>
                 </div>
+                {% endif %}
             </article>
         {% else %}
             <p class="vide">Aucun titre dans cette liste pour l'instant. Ajoute-en un avec le formulaire !</p>
         {% endfor %}
     </section>
 
-    {# Formulaire d'ajout #}
+    {# Formulaire d'ajout (propriétaire) ou message pour les visiteurs #}
+    {% if admin %}
     <aside class="panneau">
         <h2>Ajouter un titre</h2>
         <form method="post" action="{{ url_for('ajouter') }}" class="formulaire">
@@ -88,5 +92,13 @@
         </form>
         <p class="astuce">Astuce : utilise <a href="{{ url_for('recherche', type_=type_) }}">Rechercher</a> pour ajouter un titre avec son affiche.</p>
     </aside>
+    {% else %}
+    <aside class="panneau">
+        <h2>Mode visiteur</h2>
+        <p class="astuce">Tu peux parcourir les listes, ouvrir les fiches et lancer des tirages.
+           L'ajout et la suppression de titres sont réservés au propriétaire du site.</p>
+        <a href="{{ url_for('tirage', type_=type_, genre=genre_actif) }}" class="btn btn-principal">🎲 Lancer un tirage</a>
+    </aside>
+    {% endif %}
 </div>
 {% endblock %}

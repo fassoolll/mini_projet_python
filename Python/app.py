@@ -7,7 +7,8 @@
 #   0. Configuration : chemins, Flask, base de données, TMDB
 #      + Modèle Titre : la table qui stocke les films et séries
 #      + importer_csv : remplit la base vide au démarrage
-#      + verifier_mot_de_passe : protège le site en ligne
+#      + est_admin / verifier_mot_de_passe : mode visiteur (lecture libre,
+#        modifications réservées au propriétaire)
 #   1. Fonctions utilitaires : liste_genres, genres_tmdb, rechercher_tmdb,
 #      chercher_affiche, details_tmdb, redirection_apres_action
 #   2. Routes (adresses du site) :
@@ -21,6 +22,7 @@
 #        /supprimer/<id>    supprimer     (action)
 #        /recherche         recherche     -> recherche.html
 #        /suggestions       suggestions   (JSON pour l'autocomplétion)
+#        /connexion         connexion     (demande le mot de passe du propriétaire)
 #   3. Lancement du serveur
 #
 #  Autres fichiers Python :
@@ -306,21 +308,49 @@ def details_tmdb(titre):
 
 
 # ---------------------------------------------------------------------
+#  FONCTION est_admin()
+#  Vrai si la personne a donné le bon mot de passe (ou s'il n'y a pas de
+#  mot de passe défini, en local). Faux pour un simple visiteur.
+# ---------------------------------------------------------------------
+def est_admin():
+    if not MOT_DE_PASSE:
+        return True   # en local, pas de mot de passe : tous les droits
+    auth = request.authorization   # identifiants envoyés par le navigateur
+    # compare_digest compare sans laisser deviner le mot de passe par le temps de réponse
+    return bool(auth and auth.password and hmac.compare_digest(auth.password, MOT_DE_PASSE))
+
+
+def demander_mot_de_passe():
+    """Réponse 401 : le navigateur affiche sa fenêtre identifiant / mot de passe."""
+    return Response("Accès réservé : mot de passe requis.", 401,
+                    {"WWW-Authenticate": 'Basic realm="Ce Soir On Regarde"'})
+
+
+# ---------------------------------------------------------------------
 #  CONTRÔLE  verifier_mot_de_passe()  (avant CHAQUE page)
-#  Si un mot de passe est défini, le navigateur affiche une fenêtre de
-#  connexion. Sans le bon mot de passe : erreur 401 « non autorisé ».
+#  MODE VISITEUR : tout le monde peut LIRE (méthode GET : pages, tirages,
+#  fiches, recherche). Seules les ACTIONS qui modifient la base (méthode
+#  POST : ajouter, je le regarde, remettre, supprimer) demandent le mot
+#  de passe. C'est le principe du moindre privilège.
 # ---------------------------------------------------------------------
 @app.before_request
 def verifier_mot_de_passe():
     """@app.before_request : Flask exécute cette fonction avant chaque route."""
-    if not MOT_DE_PASSE:
-        return None   # pas de mot de passe défini (en local) : on laisse passer
-    auth = request.authorization   # identifiants envoyés par le navigateur
-    # compare_digest compare sans laisser deviner le mot de passe par le temps de réponse
-    if auth and auth.password and hmac.compare_digest(auth.password, MOT_DE_PASSE):
-        return None   # bon mot de passe : on continue vers la page demandée
-    return Response("Accès réservé : mot de passe requis.", 401,
-                    {"WWW-Authenticate": 'Basic realm="Ce Soir On Regarde"'})
+    if request.method in ("GET", "HEAD"):
+        return None   # lecture : autorisée pour tout le monde
+    if est_admin():
+        return None   # modification avec le bon mot de passe : autorisée
+    return demander_mot_de_passe()
+
+
+# ---------------------------------------------------------------------
+#  CONTEXTE  injecter_admin()
+#  Rend la variable « admin » disponible dans TOUTES les pages HTML,
+#  pour n'afficher les boutons de modification qu'au propriétaire.
+# ---------------------------------------------------------------------
+@app.context_processor
+def injecter_admin():
+    return {"admin": est_admin()}
 
 
 # #####################################################################
@@ -508,6 +538,19 @@ def recherche():
 
     return render_template("recherche.html", q=q, type_=type_, resultats=resultats,
                            genres=liste_genres(type_), page="recherche")
+
+
+# ---------------------------------------------------------------------
+#  ACTION  /connexion
+#  Le propriétaire clique sur « Connexion » : le navigateur demande le mot
+#  de passe, puis l'envoie automatiquement sur toutes les pages suivantes.
+# ---------------------------------------------------------------------
+@app.route("/connexion")
+def connexion():
+    if not est_admin():
+        return demander_mot_de_passe()
+    flash("Connecté : tu peux ajouter, retirer et supprimer des titres.", "succes")
+    return redirect(url_for("accueil"))
 
 
 # ---------------------------------------------------------------------

@@ -66,28 +66,33 @@
         {% endif %}
 
         <div class="boutons fiche__boutons">
-            {% if titre.vu %}
-                <form method="post" action="{{ url_for('remettre', id=titre.id) }}">
-                    <input type="hidden" name="retour" value="detail">
-                    <button class="btn btn-secondaire">↺ Remettre dans la liste</button>
-                </form>
-            {% else %}
-                <form method="post" action="{{ url_for('marquer_vu', id=titre.id) }}">
-                    <input type="hidden" name="retour" value="detail">
-                    <button class="btn btn-principal">✓ Je le regarde</button>
-                </form>
+            {# Boutons de modification : seulement pour le propriétaire #}
+            {% if admin %}
+                {% if titre.vu %}
+                    <form method="post" action="{{ url_for('remettre', id=titre.id) }}">
+                        <input type="hidden" name="retour" value="detail">
+                        <button class="btn btn-secondaire">↺ Remettre dans la liste</button>
+                    </form>
+                {% else %}
+                    <form method="post" action="{{ url_for('marquer_vu', id=titre.id) }}">
+                        <input type="hidden" name="retour" value="detail">
+                        <button class="btn btn-principal">✓ Je le regarde</button>
+                    </form>
+                {% endif %}
             {% endif %}
 
             {% if infos and infos.bande_annonce %}
                 <a href="{{ infos.bande_annonce }}" target="_blank" rel="noopener" class="btn btn-secondaire">▶ Bande-annonce</a>
             {% endif %}
 
-            {# Le navigateur demande confirmation avant la suppression définitive #}
-            <form method="post" action="{{ url_for('supprimer', id=titre.id) }}"
-                  data-message="Supprimer « {{ titre.titre }} » définitivement ?"
-                  onsubmit="return confirm(this.dataset.message);">
-                <button class="btn btn-danger">🗑 Supprimer</button>
-            </form>
+            {% if admin %}
+                {# Le navigateur demande confirmation avant la suppression définitive #}
+                <form method="post" action="{{ url_for('supprimer', id=titre.id) }}"
+                      data-message="Supprimer « {{ titre.titre }} » définitivement ?"
+                      onsubmit="return confirm(this.dataset.message);">
+                    <button class="btn btn-danger">🗑 Supprimer</button>
+                </form>
+            {% endif %}
         </div>
 
         {% if infos %}

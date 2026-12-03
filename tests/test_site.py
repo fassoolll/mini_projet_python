@@ -60,8 +60,41 @@ def test_supprimer(client):
     assert client.get("/titre/1").status_code == 404   # 404 = n'existe plus
 
 
-def test_mot_de_passe(client, monkeypatch):
+# ---------- Mode visiteur (mot de passe défini, comme sur Render) ----------
+
+def test_visiteur_peut_lire(client, monkeypatch):
     monkeypatch.setattr(module_app, "MOT_DE_PASSE", "secret")
-    assert client.get("/").status_code == 401                       # sans mot de passe
-    assert client.get("/", auth=("moi", "mauvais")).status_code == 401
-    assert client.get("/", auth=("moi", "secret")).status_code == 200
+    assert client.get("/").status_code == 200                # accueil
+    assert client.get("/catalogue/film").status_code == 200  # catalogue
+    assert client.get("/titre/1").status_code == 200         # fiche
+    assert "Scream" in client.get("/tirage/film").text       # tirage
+
+
+def test_visiteur_ne_voit_pas_les_boutons(client, monkeypatch):
+    monkeypatch.setattr(module_app, "MOT_DE_PASSE", "secret")
+    page = client.get("/titre/1").text
+    assert "Supprimer" not in page
+    assert "Je le regarde" not in page
+    assert "Connexion" in page                               # lien pour le propriétaire
+
+
+def test_visiteur_ne_peut_pas_modifier(client, monkeypatch):
+    monkeypatch.setattr(module_app, "MOT_DE_PASSE", "secret")
+    assert client.post("/supprimer/1").status_code == 401    # 401 = non autorisé
+    assert client.post("/vu/1").status_code == 401
+    assert client.post("/ajouter", data={"titre": "X", "genre": "Y",
+                                         "type_": "film"}).status_code == 401
+    assert client.get("/titre/1").status_code == 200         # Scream existe toujours
+
+
+def test_proprietaire_peut_modifier(client, monkeypatch):
+    monkeypatch.setattr(module_app, "MOT_DE_PASSE", "secret")
+    assert client.post("/supprimer/1", auth=("moi", "mauvais")).status_code == 401
+    assert client.post("/supprimer/1", auth=("moi", "secret")).status_code == 302
+    assert client.get("/titre/1").status_code == 404         # bien supprimé
+
+
+def test_connexion(client, monkeypatch):
+    monkeypatch.setattr(module_app, "MOT_DE_PASSE", "secret")
+    assert client.get("/connexion").status_code == 401       # demande le mot de passe
+    assert client.get("/connexion", auth=("moi", "secret")).status_code == 302

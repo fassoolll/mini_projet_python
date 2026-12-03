@@ -27,13 +27,17 @@
             </p>
 
             <div class="boutons">
+                {% if admin %}
                 <form method="post" action="{{ url_for('marquer_vu', id=titre.id) }}">
                     <button class="btn btn-principal btn-grand">✓ Je le regarde</button>
                 </form>
+                {% endif %}
                 <a href="{{ url_for('tirage', type_=type_, genre=genre) }}" class="btn btn-secondaire btn-grand">🎲 Relancer</a>
                 <a href="{{ url_for('detail', id=titre.id) }}" class="btn btn-secondaire btn-grand">ℹ Plus d'infos</a>
             </div>
+            {% if admin %}
             <p class="astuce">« Je le regarde » le retire de la liste. « Relancer » ne retire rien.</p>
+            {% endif %}
         </div>
     </section>
 {% else %}
