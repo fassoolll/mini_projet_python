@@ -15,6 +15,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {# Préchargement : quand la souris survole un onglet ou un filtre, le navigateur
+       télécharge déjà la page, pour un affichage quasi instantané au clic #}
+    <script type="speculationrules">
+    {"prefetch": [{"where": {"selector_matches": ".menu a, .onglets a, .puce"}, "eagerness": "moderate"}]}
+    </script>
 </head>
 <body>
     <header class="entete">
