@@ -54,6 +54,7 @@ from flask import (Flask, render_template, request, redirect, url_for, flash,
 from flask_sqlalchemy import SQLAlchemy  # base de données en Python (sans écrire de SQL)
 from flask_login import (LoginManager, UserMixin, login_user, logout_user,
                          login_required, current_user)
+from sqlalchemy.orm import joinedload   # charger un lien (ex : le titre d'un visionnage) dans la même requête
 from werkzeug.security import generate_password_hash, check_password_hash
 
 # Charge les variables du fichier .env (ex : TMDB_API_KEY) dans l'environnement
@@ -421,7 +422,7 @@ def details_tmdb(titre):
 # ---------------------------------------------------------------------
 def amis_de(utilisateur):
     """Liste des amis (amitiés acceptées, dans les deux sens)."""
-    liens = Amitie.query.filter(
+    liens = Amitie.query.options(joinedload(Amitie.demandeur), joinedload(Amitie.destinataire)).filter(
         Amitie.statut == "acceptee",
         db.or_(Amitie.demandeur_id == utilisateur.id, Amitie.destinataire_id == utilisateur.id),
     ).all()
@@ -540,11 +541,15 @@ def verifier_origine():
 @app.route("/")
 def accueil():
     def compter(type_):
+        requete = Titre.query.filter_by(type=type_)
         if current_user.is_authenticated:
-            vus = ids_vus(current_user)
-            return sum(1 for e in Envie.query.filter_by(utilisateur_id=current_user.id)
-                       if e.titre.type == type_ and e.titre_id not in vus)
-        return Titre.query.filter_by(type=type_).count()
+            # UNE seule requête SQL (jointure + NOT EXISTS) au lieu d'une requête par titre :
+            # avec une base distante, 200 petites requêtes = plusieurs secondes d'attente
+            deja_vu = db.exists().where(Visionnage.titre_id == Titre.id,
+                                        Visionnage.utilisateur_id == current_user.id)
+            requete = (requete.join(Envie)
+                       .filter(Envie.utilisateur_id == current_user.id, ~deja_vu))
+        return requete.count()
     return render_template("index.html", nb_films=compter("film"), nb_series=compter("serie"))
 
 
@@ -682,8 +687,10 @@ def detail(id):
     amis_qui_ont_vu = []
     if current_user.is_authenticated:
         ids_amis = {a.id for a in amis_de(current_user)}
-        amis_qui_ont_vu = sorted({v.utilisateur.pseudo for v in titre.visionnages
-                                  if v.utilisateur_id in ids_amis})
+        amis_qui_ont_vu = sorted({v.utilisateur.pseudo for v in
+                                  Visionnage.query.options(joinedload(Visionnage.utilisateur))
+                                  .filter(Visionnage.titre_id == titre.id,
+                                          Visionnage.utilisateur_id.in_(ids_amis))} if ids_amis else set())
 
     return render_template("detail.html", titre=titre, infos=infos, type_=titre.type,
                            amis_qui_ont_vu=amis_qui_ont_vu)
@@ -761,7 +768,9 @@ def supprimer(id):
 @app.route("/historique")
 @login_required
 def historique():
-    vus = (Visionnage.query.filter_by(utilisateur_id=current_user.id)
+    # joinedload : récupère les titres dans la MÊME requête (sinon une requête par ligne)
+    vus = (Visionnage.query.options(joinedload(Visionnage.titre))
+           .filter_by(utilisateur_id=current_user.id)
            .order_by(Visionnage.date.desc()).all())
     return render_template("historique.html", visionnages=vus, page="historique",
                            personne=current_user)
@@ -846,7 +855,8 @@ def profil(pseudo):
     personne = Utilisateur.query.filter_by(pseudo=pseudo).first_or_404()
     if personne.id != current_user.id and not sont_amis(current_user, personne):
         abort(403)   # pas ami : pas le droit de voir son historique
-    vus = (Visionnage.query.filter_by(utilisateur_id=personne.id)
+    vus = (Visionnage.query.options(joinedload(Visionnage.titre))
+           .filter_by(utilisateur_id=personne.id)
            .order_by(Visionnage.date.desc()).limit(100).all())
     nb_liste = Envie.query.filter_by(utilisateur_id=personne.id).count()
     return render_template("profil.html", personne=personne, visionnages=vus, nb_liste=nb_liste)
