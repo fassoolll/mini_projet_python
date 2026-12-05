@@ -76,6 +76,77 @@
         });
     })();
 
+    /* Boutons rapides : un formulaire marqué data-rapide est envoyé en arrière-plan
+       (fetch), puis sa carte disparaît en fondu, sans recharger la page. */
+    document.querySelectorAll("form[data-rapide]").forEach(function (form) {
+        form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            var carte = form.closest(".carte-titre, .ligne");
+            if (carte) carte.classList.add("en-cours");
+            fetch(form.action, { method: "POST", body: new FormData(form),
+                                 headers: { "X-Rapide": "1" }, credentials: "same-origin" })
+                .then(function (rep) {
+                    if (!rep.ok) throw new Error(rep.status);
+                    if (carte) {
+                        carte.classList.add("disparait");
+                        setTimeout(function () { carte.remove(); }, 300);
+                    }
+                })
+                .catch(function () { form.submit(); });   // en cas de souci : envoi classique
+        });
+    });
+
+    /* Mode sélection : cocher plusieurs cartes puis agir sur toutes d'un coup */
+    (function () {
+        var bouton = document.getElementById("bouton-selection");
+        var barre = document.getElementById("form-selection");
+        if (!bouton || !barre) return;
+        var compteur = document.getElementById("nb-selection");
+        function majCompte() {
+            var n = document.querySelectorAll(".case-selection:checked").length;
+            compteur.textContent = n;
+            barre.querySelectorAll("button[name=action]").forEach(function (b) { b.disabled = n === 0; });
+        }
+        function basculer(actif) {
+            document.body.classList.toggle("mode-selection", actif);
+            if (!actif) document.querySelectorAll(".case-selection").forEach(function (c) { c.checked = false; });
+            majCompte();
+        }
+        bouton.addEventListener("click", function () {
+            basculer(!document.body.classList.contains("mode-selection"));
+        });
+        document.getElementById("annuler-selection").addEventListener("click", function () { basculer(false); });
+        // En mode sélection, un clic sur la carte coche / décoche au lieu d'ouvrir la fiche
+        document.querySelectorAll(".carte-titre").forEach(function (carte) {
+            var caseCocher = carte.querySelector(".case-selection");
+            if (!caseCocher) return;
+            carte.addEventListener("click", function (e) {
+                if (!document.body.classList.contains("mode-selection")) return;
+                if (e.target === caseCocher) { majCompte(); return; }
+                e.preventDefault();
+                caseCocher.checked = !caseCocher.checked;
+                majCompte();
+            });
+        });
+        // Confirmation seulement pour la suppression définitive
+        barre.addEventListener("submit", function (e) {
+            if (e.submitter && e.submitter.hasAttribute("data-confirmer") && !confirm(barre.dataset.message)) {
+                e.preventDefault();
+            }
+        });
+    })();
+
+    /* Import : le bouton indique que ça travaille (peut prendre une minute) */
+    (function () {
+        var form = document.getElementById("form-import");
+        if (!form) return;
+        form.addEventListener("submit", function () {
+            var b = form.querySelector("button");
+            b.disabled = true;
+            b.textContent = "Import en cours… (jusqu'à 1 minute)";
+        });
+    })();
+
     /* Nombre de colonnes sur téléphone (1, 2 ou 3), mémorisé dans le navigateur */
     (function () {
         var racine = document.documentElement;

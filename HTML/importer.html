@@ -1,0 +1,34 @@
+{# =====================================================================
+   PAGE IMPORT : importer.html  —  adresse : /importer
+   Envoi de l'export Letterboxd (.zip, ou un .csv seul) :
+   watchlist -> Ma liste, films vus et journal -> historique (avec les dates).
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}Importer depuis Letterboxd · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+<section class="carte-auth carte-import">
+    <h1>Importer Letterboxd</h1>
+
+    <ol class="etapes">
+        <li>Sur <strong>letterboxd.com</strong>, ouvre <strong>Settings</strong> puis l'onglet <strong>Data</strong>.</li>
+        <li>Clique sur <strong>Export your data</strong> : un fichier <code>.zip</code> se télécharge.</li>
+        <li>Envoie ce <code>.zip</code> ci-dessous, sans le décompresser.</li>
+    </ol>
+
+    {# enctype multipart : obligatoire pour envoyer un fichier #}
+    <form method="post" enctype="multipart/form-data" class="formulaire" id="form-import">
+        <label for="fichier">Fichier .zip (ou watchlist.csv / watched.csv / diary.csv)</label>
+        <input type="file" id="fichier" name="fichier" accept=".zip,.csv" required>
+        <button type="submit" class="btn btn-principal">Importer</button>
+    </form>
+
+    <ul class="astuce liste-import">
+        <li><strong>Watchlist</strong> → ta liste « à voir ».</li>
+        <li><strong>Films vus et journal</strong> → ton historique, avec la date de visionnage.</li>
+        <li>Tu peux relancer l'import plus tard : les films déjà présents ne sont pas ajoutés en double.</li>
+        <li>Un gros export peut prendre jusqu'à une minute (recherche des affiches).</li>
+    </ul>
+</section>
+{% endblock %}

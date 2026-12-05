@@ -24,6 +24,8 @@
 #        /supprimer/<id>         supprimer      (action, administrateur)
 #        /soiree                 soiree         -> soiree.html (films de tout le groupe)
 #        /soiree/vu/<id>         soiree_vu      (action : historique de tous les présents)
+#        /selection              selection      (action sur plusieurs titres cochés)
+#        /importer               importer       -> importer.html (export Letterboxd)
 #        /historique             historique     -> historique.html
 #        /amis                   amis           -> amis.html
 #        /amis/...               demander / accepter / refuser (actions)
@@ -47,6 +49,9 @@ import csv                      # lecture des fichiers CSV (remplissage automati
 import hmac                     # comparaison sûre du code d'invitation
 import re                       # vérification du format des pseudos
 import random                   # tirage au sort de la soirée
+import io                       # lire un fichier envoyé directement en mémoire
+import zipfile                  # ouvrir l'export Letterboxd (fichier .zip)
+from concurrent.futures import ThreadPoolExecutor, wait   # appels TMDB en parallèle (import)
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -106,6 +111,10 @@ app.config["SQLALCHEMY_DATABASE_URI"] = URL_BASE
 # Vérifie que la connexion est vivante avant de s'en servir (Neon se met en veille)
 app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 db = SQLAlchemy(app)
+
+# Taille maximum d'un fichier envoyé (import Letterboxd) : 10 Mo.
+# Au-delà, Flask refuse la requête (erreur 413) avant même de la lire.
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
 
 # Code d'invitation demandé à l'inscription : seuls tes amis à qui tu le donnes
 # peuvent créer un compte. Variable CODE_INVITATION, ou à défaut APP_MOT_DE_PASSE
@@ -558,31 +567,42 @@ def accueil():
 
 # ---------------------------------------------------------------------
 #  PAGE  /catalogue/<type_>  -> catalogue.html
-#  Deux vues : « ma liste » (connecté) ou « tout le catalogue ».
-#  Filtre optionnel par genre : /catalogue/film?genre=Horreur&vue=tout
+#  Connecté : SEULEMENT mes titres, en deux onglets :
+#   - « liste » : ma liste (ce que je veux voir)
+#   - « vus »   : mon historique (ce que j'ai déjà vu)
+#  Les titres ajoutés par mes amis n'apparaissent pas chez moi.
+#  Visiteur : tout le catalogue du site (démonstration).
+#  Filtre optionnel par genre : /catalogue/film?vue=vus&genre=Horreur
 # ---------------------------------------------------------------------
 @app.route("/catalogue/<type_>")
 def catalogue(type_):
     genre_actif = request.args.get("genre")
-    vue = request.args.get("vue", "liste" if current_user.is_authenticated else "tout")
-    if not current_user.is_authenticated:
+    if current_user.is_authenticated:
+        vue = request.args.get("vue", "liste")
+        if vue not in ("liste", "vus"):
+            vue = "liste"
+    else:
         vue = "tout"
 
-    requete = Titre.query.filter_by(type=type_)
+    requete = Titre.query.filter(Titre.type == type_)
     if vue == "liste":
         # Jointure avec la table envie : seulement les titres de MA liste
-        requete = requete.join(Envie).filter(Envie.utilisateur_id == current_user.id)
-    if genre_actif:
-        requete = requete.filter(Titre.genre == genre_actif)
-    titres = requete.order_by(Titre.titre).all()
+        requete = (requete.join(Envie).filter(Envie.utilisateur_id == current_user.id)
+                   .order_by(Titre.titre))
+    elif vue == "vus":
+        # Jointure avec la table visionnage : mes titres vus, du plus récent au plus ancien
+        requete = (requete.join(Visionnage).filter(Visionnage.utilisateur_id == current_user.id)
+                   .order_by(Visionnage.date.desc()))
+    else:
+        requete = requete.order_by(Titre.titre)
+    tous = requete.all()
 
-    if current_user.is_authenticated:
-        # Les titres déjà vus passent en fin de liste
-        vus = ids_vus(current_user)
-        titres.sort(key=lambda t: t.id in vus)
+    # Genres de CETTE vue (pas ceux des autres), puis filtre par genre
+    genres = sorted({t.genre for t in tous})
+    titres = [t for t in tous if not genre_actif or t.genre == genre_actif]
 
     return render_template("catalogue.html", type_=type_, titres=titres, vue=vue,
-                           genres=liste_genres(type_), genre_actif=genre_actif)
+                           genres=genres, genre_actif=genre_actif)
 
 
 # ---------------------------------------------------------------------
@@ -636,7 +656,8 @@ def ajouter_a_ma_liste(id):
     if titre.id not in ids_envies(current_user):
         db.session.add(Envie(utilisateur_id=current_user.id, titre_id=titre.id))
         db.session.commit()
-    flash(f"« {titre.titre} » ajouté à ta liste.", "succes")
+    if not appel_rapide():
+        flash(f"« {titre.titre} » ajouté à ta liste.", "succes")
     return retour_apres_action(titre)
 
 
@@ -646,7 +667,8 @@ def retirer_de_ma_liste(id):
     titre = db.get_or_404(Titre, id)
     Envie.query.filter_by(utilisateur_id=current_user.id, titre_id=titre.id).delete()
     db.session.commit()
-    flash(f"« {titre.titre} » retiré de ta liste.", "succes")
+    if not appel_rapide():
+        flash(f"« {titre.titre} » retiré de ta liste.", "succes")
     return retour_apres_action(titre)
 
 
@@ -704,7 +726,16 @@ def detail(id):
 #  Après une action, on revient sur la page d'où vient le bouton
 #  (champ caché « retour »), sinon sur le catalogue.
 # ---------------------------------------------------------------------
+def appel_rapide():
+    """Vrai si le bouton a été cliqué en mode « rapide » : le JavaScript envoie
+    le formulaire en arrière-plan (en-tête X-Rapide) et retire la carte de
+    l'écran lui-même, sans recharger la page."""
+    return request.headers.get("X-Rapide") == "1"
+
+
 def retour_apres_action(titre):
+    if appel_rapide():
+        return "", 204   # 204 = « fait, rien à afficher »
     retour = request.form.get("retour")
     if retour == "detail":
         return redirect(url_for("detail", id=titre.id))
@@ -728,7 +759,8 @@ def marquer_vu(id):
         db.session.add(Visionnage(utilisateur_id=current_user.id, titre_id=titre.id))
     Envie.query.filter_by(utilisateur_id=current_user.id, titre_id=titre.id).delete()
     db.session.commit()
-    flash(f"Bon visionnage ! « {titre.titre} » est dans ton historique.", "succes")
+    if not appel_rapide():
+        flash(f"Bon visionnage ! « {titre.titre} » est dans ton historique.", "succes")
     return retour_apres_action(titre)
 
 
@@ -744,7 +776,8 @@ def remettre(id):
     if titre.id not in ids_envies(current_user):
         db.session.add(Envie(utilisateur_id=current_user.id, titre_id=titre.id))
     db.session.commit()
-    flash(f"« {titre.titre} » est de retour dans ta liste.", "succes")
+    if not appel_rapide():
+        flash(f"« {titre.titre} » est de retour dans ta liste.", "succes")
     return retour_apres_action(titre)
 
 
@@ -851,6 +884,213 @@ def soiree_vu(id):
     return redirect(url_for("soiree", p=[u.id for u in presents[1:]],
                             mode=request.form.get("mode", "tous"),
                             type_=titre.type))
+
+
+# ---------------------------------------------------------------------
+#  ACTION  POST /selection
+#  Plusieurs titres cochés d'un coup (mode « Sélectionner » du catalogue) :
+#   retirer -> retirer de ma liste      vu    -> marquer comme vus
+#   pasvu   -> retirer de l'historique  supprimer -> supprimer du catalogue (admin)
+# ---------------------------------------------------------------------
+@app.route("/selection", methods=["POST"])
+@login_required
+def selection():
+    action = request.form.get("action")
+    ids = lire_ids(request.form.getlist("ids"))
+    if action == "supprimer" and not current_user.est_admin:
+        abort(403)
+    titres = Titre.query.filter(Titre.id.in_(ids)).all() if ids else []
+    vus = ids_vus(current_user)
+    for t in titres:
+        if action == "retirer":
+            Envie.query.filter_by(utilisateur_id=current_user.id, titre_id=t.id).delete()
+        elif action == "vu":
+            if t.id not in vus:
+                db.session.add(Visionnage(utilisateur_id=current_user.id, titre_id=t.id))
+            Envie.query.filter_by(utilisateur_id=current_user.id, titre_id=t.id).delete()
+        elif action == "pasvu":
+            Visionnage.query.filter_by(utilisateur_id=current_user.id, titre_id=t.id).delete()
+        elif action == "supprimer":
+            db.session.delete(t)
+    db.session.commit()
+    if titres:
+        textes = {"retirer": "retiré(s) de ta liste", "vu": "ajouté(s) à ton historique",
+                  "pasvu": "retiré(s) de ton historique", "supprimer": "supprimé(s) du catalogue"}
+        flash(f"{len(titres)} titre(s) {textes.get(action, 'traité(s)')}.", "succes")
+    retour = request.form.get("retour")
+    return redirect(retour if adresse_interne(retour) else url_for("catalogue", type_="film"))
+
+
+# ---------------------------------------------------------------------
+#  FONCTIONS de l'import Letterboxd
+#  L'export Letterboxd (Settings > Data > Export your data) est un .zip
+#  qui contient notamment :
+#   watchlist.csv : les films à voir          -> Ma liste
+#   watched.csv   : tous les films vus        -> historique
+#   diary.csv     : le journal, avec la date réelle de visionnage (« Watched Date »)
+#  Colonnes utiles : Name (titre), Year (année), Date, Watched Date.
+# ---------------------------------------------------------------------
+FICHIERS_LETTERBOXD = ("watchlist.csv", "watched.csv", "diary.csv")
+TAILLE_MAX_CSV = 5 * 1024 * 1024   # 5 Mo par fichier, largement assez
+
+
+def lire_export_letterboxd(fichier):
+    """Renvoie {"watchlist.csv": texte, "watched.csv": texte, ...} à partir
+    du .zip ou d'un .csv envoyé. Seuls les fichiers utiles sont lus."""
+    nom = (fichier.filename or "").lower()
+    donnees = fichier.read()
+    contenus = {}
+    if nom.endswith(".zip"):
+        with zipfile.ZipFile(io.BytesIO(donnees)) as archive:
+            for info in archive.infolist():
+                base = info.filename.rsplit("/", 1)[-1].lower()
+                # On ne lit que les 3 fichiers utiles, et pas s'ils sont énormes
+                # (protection contre une « bombe zip »)
+                if base in FICHIERS_LETTERBOXD and info.file_size <= TAILLE_MAX_CSV:
+                    contenus[base] = archive.read(info).decode("utf-8-sig")
+    elif nom.endswith(".csv"):
+        if "watchlist" in nom:
+            base = "watchlist.csv"
+        elif "diary" in nom:
+            base = "diary.csv"
+        else:
+            base = "watched.csv"
+        contenus[base] = donnees[:TAILLE_MAX_CSV].decode("utf-8-sig")
+    return contenus
+
+
+def lire_date(texte):
+    """« 2025-05-01 » -> datetime, ou None si vide / mal écrit."""
+    try:
+        return datetime.strptime((texte or "").strip()[:10], "%Y-%m-%d")
+    except ValueError:
+        return None
+
+
+def chercher_film_tmdb(nom, annee):
+    """Cherche un film sur TMDB. Renvoie {"titre_fr", "genre", "affiche"} ou None."""
+    try:
+        params = {"query": nom}
+        if annee:
+            params["year"] = annee
+        reponse = requests.get(f"{TMDB_URL}/search/movie",
+                               params={"api_key": TMDB_CLE, "language": "fr-FR", **params},
+                               timeout=8)
+        reponse.raise_for_status()
+        resultats = reponse.json().get("results", [])
+        if not resultats:
+            return None
+        r = resultats[0]
+        noms = CACHE_IMPORT_GENRES or {}
+        ids = r.get("genre_ids", [])
+        return {"titre_fr": r.get("title") or nom,
+                "genre": noms.get(ids[0]) if ids else None,
+                "affiche": TMDB_IMAGES + r["poster_path"] if r.get("poster_path") else None}
+    except (requests.RequestException, ValueError):
+        return None
+
+
+CACHE_IMPORT_GENRES = {}
+
+
+def importer_letterboxd(utilisateur, contenus):
+    """Importe les films dans la liste et l'historique de l'utilisateur.
+    Renvoie (nb_liste, nb_vus, nb_nouveaux_titres)."""
+    # 1) Lecture des CSV : clé = (titre en minuscules, année)
+    vus = {}        # clé -> (nom, année, date de visionnage)
+    a_voir = {}     # clé -> (nom, année)
+    for nom_fichier in ("watched.csv", "diary.csv"):
+        for ligne in csv.DictReader(io.StringIO(contenus.get(nom_fichier, ""))):
+            nom = (ligne.get("Name") or "").strip()
+            annee = int(ligne["Year"]) if (ligne.get("Year") or "").strip().isdigit() else None
+            if not nom:
+                continue
+            date = lire_date(ligne.get("Watched Date")) or lire_date(ligne.get("Date"))
+            cle = (nom.lower(), annee)
+            ancienne = vus.get(cle, (None, None, None))[2]
+            # On garde la date de visionnage la plus récente
+            if cle not in vus or (date and (ancienne is None or date > ancienne)):
+                vus[cle] = (nom, annee, date)
+    for ligne in csv.DictReader(io.StringIO(contenus.get("watchlist.csv", ""))):
+        nom = (ligne.get("Name") or "").strip()
+        annee = int(ligne["Year"]) if (ligne.get("Year") or "").strip().isdigit() else None
+        if nom and (nom.lower(), annee) not in vus:
+            a_voir[(nom.lower(), annee)] = (nom, annee)
+
+    films = {cle: (v[0], v[1]) for cle, v in vus.items()}
+    films.update(a_voir)
+
+    # 2) TMDB : titre français, genre et affiche. Les appels sont faits EN PARALLÈLE
+    #    (8 à la fois) et limités à 40 secondes au total pour ne pas bloquer le site.
+    try:
+        CACHE_IMPORT_GENRES.update(genres_tmdb("movie"))
+    except (requests.RequestException, ValueError):
+        pass
+    infos = {}
+    with ThreadPoolExecutor(max_workers=8) as executeur:
+        taches = {executeur.submit(chercher_film_tmdb, nom, annee): cle
+                  for cle, (nom, annee) in films.items()}
+        termine, _ = wait(taches, timeout=40)
+        for tache in termine:
+            infos[taches[tache]] = tache.result()
+
+    # 3) Création ou réutilisation des titres, puis liste / historique
+    mes_vus, mes_envies = ids_vus(utilisateur), ids_envies(utilisateur)
+    nb_liste = nb_vus = nb_nouveaux = 0
+    for cle, (nom, annee) in films.items():
+        info = infos.get(cle) or {}
+        titre_fr = info.get("titre_fr") or nom
+        titre = (Titre.query.filter(Titre.type == "film", Titre.annee == annee,
+                                    db.func.lower(Titre.titre).in_([titre_fr.lower(), nom.lower()]))
+                 .first())
+        if titre is None:
+            titre = Titre(titre=titre_fr, genre=info.get("genre") or "Autre", annee=annee,
+                          type="film", affiche=info.get("affiche"))
+            db.session.add(titre)
+            db.session.flush()
+            nb_nouveaux += 1
+        if cle in vus:
+            if titre.id not in mes_vus:
+                db.session.add(Visionnage(utilisateur_id=utilisateur.id, titre_id=titre.id,
+                                          date=vus[cle][2] or maintenant()))
+                mes_vus.add(titre.id)
+                nb_vus += 1
+            Envie.query.filter_by(utilisateur_id=utilisateur.id, titre_id=titre.id).delete()
+            mes_envies.discard(titre.id)
+        elif titre.id not in mes_envies and titre.id not in mes_vus:
+            db.session.add(Envie(utilisateur_id=utilisateur.id, titre_id=titre.id))
+            mes_envies.add(titre.id)
+            nb_liste += 1
+    db.session.commit()
+    return nb_liste, nb_vus, nb_nouveaux
+
+
+# ---------------------------------------------------------------------
+#  PAGE + ACTION  /importer  -> importer.html
+#  Envoi de l'export Letterboxd (.zip, ou un .csv seul).
+# ---------------------------------------------------------------------
+@app.route("/importer", methods=["GET", "POST"])
+@login_required
+def importer():
+    if request.method == "POST":
+        fichier = request.files.get("fichier")
+        if not fichier or not fichier.filename:
+            flash("Choisis un fichier .zip ou .csv.", "erreur")
+            return redirect(url_for("importer"))
+        try:
+            contenus = lire_export_letterboxd(fichier)
+        except (zipfile.BadZipFile, UnicodeDecodeError):
+            contenus = {}
+        if not contenus:
+            flash("Fichier non reconnu : envoie le .zip de l'export Letterboxd, "
+                  "ou watchlist.csv / watched.csv / diary.csv.", "erreur")
+            return redirect(url_for("importer"))
+        nb_liste, nb_vus, nb_nouveaux = importer_letterboxd(current_user, contenus)
+        flash(f"Import terminé : {nb_liste} film(s) ajouté(s) à ta liste, "
+              f"{nb_vus} à ton historique ({nb_nouveaux} nouveau(x) titre(s) dans le catalogue).",
+              "succes")
+        return redirect(url_for("catalogue", type_="film"))
+    return render_template("importer.html", page="importer")
 
 
 # ---------------------------------------------------------------------

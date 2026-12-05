@@ -1,7 +1,10 @@
 {# =====================================================================
    PAGE CATALOGUE : catalogue.html  —  adresse : /catalogue/film ou /catalogue/serie
-   Deux vues : « Ma liste » (connecté) et « Tout le catalogue » (?vue=tout),
-   filtrables par genre (?genre=Horreur). Cliquer sur une carte ouvre sa fiche.
+   Connecté : deux onglets, « Ma liste » et « Déjà vu » (?vue=vus), avec
+   uniquement MES titres. Visiteur : tout le catalogue du site.
+   Filtrables par genre (?genre=Horreur). Cliquer sur une carte ouvre sa fiche.
+   Boutons rapides (sans recharger la page) et mode « Sélectionner » pour
+   agir sur plusieurs titres d'un coup.
    À droite : formulaire d'ajout (connecté) avec autocomplétion TMDB.
    Variables reçues (route catalogue) : type_, titres, vue, genres, genre_actif
    ===================================================================== #}
@@ -11,21 +14,26 @@
 
 {% block contenu %}
 <div class="titre-page">
-    <h1>{% if vue == 'liste' %}{{ 'Ma liste de films' if type_ == 'film' else 'Ma liste de séries' }}{% else %}{{ 'Tous les films' if type_ == 'film' else 'Toutes les séries' }}{% endif %}</h1>
+    <h1>{% if vue == 'liste' %}{{ 'Ma liste de films' if type_ == 'film' else 'Ma liste de séries' }}{% elif vue == 'vus' %}{{ 'Films déjà vus' if type_ == 'film' else 'Séries déjà vues' }}{% else %}{{ 'Tous les films' if type_ == 'film' else 'Toutes les séries' }}{% endif %}</h1>
     <a href="{{ url_for('tirage', type_=type_, genre=genre_actif) }}" class="btn btn-principal btn-grand">
         🎲 Tirer au sort{% if genre_actif %} · {{ genre_actif }}{% endif %}
     </a>
 </div>
 
-{# Onglets : ma liste / tout le catalogue (seulement si connecté) #}
+{# Onglets : ma liste / déjà vu (seulement si connecté) #}
 {% if current_user.is_authenticated %}
 <nav class="onglets">
-    <a href="{{ url_for('catalogue', type_=type_, vue='liste', genre=genre_actif) }}" class="{{ 'actif' if vue == 'liste' }}">Ma liste</a>
-    <a href="{{ url_for('catalogue', type_=type_, vue='tout', genre=genre_actif) }}" class="{{ 'actif' if vue == 'tout' }}">Tout le catalogue</a>
+    <a href="{{ url_for('catalogue', type_=type_, vue='liste') }}" class="{{ 'actif' if vue == 'liste' }}">Ma liste</a>
+    <a href="{{ url_for('catalogue', type_=type_, vue='vus') }}" class="{{ 'actif' if vue == 'vus' }}">Déjà vu</a>
 </nav>
 {% endif %}
 
-{% include "_colonnes.html" %}
+<div class="barre-outils">
+    {% include "_colonnes.html" %}
+    {% if current_user.is_authenticated and titres %}
+        <button type="button" class="btn btn-secondaire btn-petit" id="bouton-selection">☑ Sélectionner</button>
+    {% endif %}
+</div>
 
 {# Filtres par genre #}
 <nav class="genres">
@@ -40,7 +48,12 @@
     {# Liste des titres #}
     <section class="grille">
         {% for t in titres %}
-            <article class="carte-titre {{ 'deja-vu' if deja_vu(t) }}">
+            <article class="carte-titre {{ 'deja-vu' if vue == 'tout' and deja_vu(t) }}">
+                {# Case du mode sélection (rattachée au formulaire « form-selection ») #}
+                {% if current_user.is_authenticated %}
+                    <input type="checkbox" name="ids" value="{{ t.id }}" form="form-selection"
+                           class="case-selection" aria-label="Sélectionner {{ t.titre }}">
+                {% endif %}
                 {# Toute la carte (affiche + titre) mène à la fiche détaillée #}
                 <a href="{{ url_for('detail', id=t.id) }}" class="carte-titre__lien">
                     {% if t.affiche %}
@@ -57,34 +70,27 @@
                 {# Boutons : seulement pour un utilisateur connecté #}
                 {% if current_user.is_authenticated %}
                 <div class="carte-titre__actions">
-                    {% if deja_vu(t) %}
-                        <form method="post" action="{{ url_for('remettre', id=t.id) }}">
+                    {# data-rapide : envoyé en arrière-plan, la carte disparaît sans recharger #}
+                    {% if vue == 'vus' %}
+                        <form method="post" action="{{ url_for('remettre', id=t.id) }}" data-rapide>
                             <input type="hidden" name="retour" value="{{ request.full_path }}">
                             <button class="lien">↺ Pas vu</button>
                         </form>
-                    {% elif dans_ma_liste(t) %}
-                        <form method="post" action="{{ url_for('retirer_de_ma_liste', id=t.id) }}">
+                    {% else %}
+                        <form method="post" action="{{ url_for('marquer_vu', id=t.id) }}" data-rapide>
+                            <input type="hidden" name="retour" value="{{ request.full_path }}">
+                            <button class="lien lien-accent">✓ Vu</button>
+                        </form>
+                        <form method="post" action="{{ url_for('retirer_de_ma_liste', id=t.id) }}" data-rapide>
                             <input type="hidden" name="retour" value="{{ request.full_path }}">
                             <button class="lien">− Retirer</button>
                         </form>
-                    {% else %}
-                        <form method="post" action="{{ url_for('ajouter_a_ma_liste', id=t.id) }}">
-                            <input type="hidden" name="retour" value="{{ request.full_path }}">
-                            <button class="lien lien-accent">+ Ma liste</button>
-                        </form>
-                    {% endif %}
-                    {% if current_user.est_admin %}
-                    <form method="post" action="{{ url_for('supprimer', id=t.id) }}"
-                          data-message="Supprimer « {{ t.titre }} » du catalogue commun ?"
-                          onsubmit="return confirm(this.dataset.message);">
-                        <button class="lien lien-danger">Supprimer</button>
-                    </form>
                     {% endif %}
                 </div>
                 {% endif %}
             </article>
         {% else %}
-            <p class="vide">{% if vue == 'liste' %}Ta liste est vide pour l'instant. Pioche dans <a href="{{ url_for('catalogue', type_=type_, vue='tout') }}">tout le catalogue</a> ou ajoute un titre avec le formulaire.{% else %}Aucun titre ici pour l'instant.{% endif %}</p>
+            <p class="vide">{% if vue == 'liste' %}Ta liste est vide pour l'instant. Ajoute un titre avec le formulaire, la <a href="{{ url_for('recherche', type_=type_) }}">recherche</a>, ou <a href="{{ url_for('importer') }}">importe ton Letterboxd</a>.{% elif vue == 'vus' %}Rien dans ton historique pour l'instant.{% else %}Aucun titre ici pour l'instant.{% endif %}</p>
         {% endfor %}
     </section>
 
@@ -114,7 +120,8 @@
 
             <button type="submit" class="btn btn-principal">Ajouter</button>
         </form>
-        <p class="astuce">Astuce : utilise <a href="{{ url_for('recherche', type_=type_) }}">Rechercher</a> pour ajouter un titre avec son affiche.</p>
+        <p class="astuce">Astuce : utilise <a href="{{ url_for('recherche', type_=type_) }}">Rechercher</a> pour ajouter un titre avec son affiche,
+           ou <a href="{{ url_for('importer') }}">importe ton compte Letterboxd</a>.</p>
     </aside>
     {% else %}
     <aside class="panneau">
@@ -127,4 +134,23 @@
     </aside>
     {% endif %}
 </div>
+
+{# Mode sélection : formulaire unique + barre d'actions en bas de l'écran #}
+{% if current_user.is_authenticated %}
+<form id="form-selection" method="post" action="{{ url_for('selection') }}" class="barre-selection"
+      data-message="Supprimer définitivement ces titres du catalogue ?">
+    <input type="hidden" name="retour" value="{{ request.full_path }}">
+    <span class="barre-selection__compte"><strong id="nb-selection">0</strong> sélectionné(s)</span>
+    {% if vue == 'vus' %}
+        <button name="action" value="pasvu" class="btn btn-secondaire btn-petit">↺ Pas vu</button>
+    {% else %}
+        <button name="action" value="vu" class="btn btn-principal btn-petit">✓ Vus</button>
+        <button name="action" value="retirer" class="btn btn-secondaire btn-petit">− Retirer</button>
+    {% endif %}
+    {% if current_user.est_admin %}
+        <button name="action" value="supprimer" class="btn btn-danger btn-petit" data-confirmer>🗑 Supprimer</button>
+    {% endif %}
+    <button type="button" class="lien" id="annuler-selection">Annuler</button>
+</form>
+{% endif %}
 {% endblock %}

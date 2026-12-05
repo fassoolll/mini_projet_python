@@ -10,7 +10,8 @@
 {% block contenu %}
 <div class="titre-page">
     <h1>Mon historique</h1>
-    <p class="astuce">{{ visionnages | length }} titre{{ 's' if visionnages | length > 1 }} vu{{ 's' if visionnages | length > 1 }}</p>
+    <p class="astuce">{{ visionnages | length }} titre{{ 's' if visionnages | length > 1 }} vu{{ 's' if visionnages | length > 1 }}
+       · <a href="{{ url_for('importer') }}">Importer depuis Letterboxd</a></p>
 </div>
 
 <section class="liste-lignes">

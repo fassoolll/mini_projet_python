@@ -619,3 +619,55 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
     .tirage-soiree { grid-template-columns: 110px 1fr; gap: 1rem; }
     .mise-en-page--soiree .panneau { order: -1; }
 }
+
+/* ==========================================================
+   Actions rapides et mode sélection (catalogue)
+   ========================================================== */
+.barre-outils { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.barre-outils .colonnes { margin: 0; }
+#bouton-selection { margin-left: auto; }
+
+/* Carte qui disparaît après un clic rapide */
+.carte-titre, .ligne { transition: opacity .3s, transform .3s; }
+.en-cours { opacity: .6; }
+.disparait { opacity: 0; transform: scale(.92); }
+
+/* Case à cocher : cachée hors mode sélection */
+.carte-titre { position: relative; }
+.case-selection {
+    display: none; position: absolute; top: .6rem; left: .6rem; z-index: 2;
+    width: 1.5rem; height: 1.5rem; accent-color: var(--accent); cursor: pointer;
+}
+.mode-selection .case-selection { display: block; }
+.mode-selection .carte-titre { cursor: pointer; }
+.mode-selection .carte-titre__actions { display: none; }
+.mode-selection .carte-titre:has(.case-selection:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
+.mode-selection #bouton-selection { border-color: var(--accent); color: var(--accent); }
+
+/* Barre d'actions fixée en bas de l'écran */
+.barre-selection {
+    display: none; position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 30;
+    align-items: center; gap: .6rem; flex-wrap: wrap; justify-content: center;
+    background: var(--fond-carte-2); border: 1px solid var(--accent); border-radius: 999px;
+    padding: .6rem 1rem; box-shadow: var(--ombre); max-width: calc(100% - 1.5rem);
+}
+.mode-selection .barre-selection { display: flex; }
+.barre-selection__compte { color: var(--texte-doux); font-size: .9rem; margin-right: .3rem; }
+.barre-selection__compte strong { color: var(--accent); }
+.barre-selection button:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+.mode-selection .contenu { padding-bottom: 6rem; }
+
+/* Page d'import */
+.carte-import { max-width: 560px; }
+.etapes { margin: 1rem 0 1.2rem 1.2rem; display: flex; flex-direction: column; gap: .4rem; }
+.etapes code, .carte-import code { background: var(--fond); padding: .05rem .35rem; border-radius: 4px; }
+.liste-import { margin: 1.2rem 0 0 1.1rem; display: flex; flex-direction: column; gap: .3rem; }
+input[type=file] { padding: .6rem; }
+
+@media (max-width: 700px) {
+    .barre-selection { border-radius: var(--rayon); bottom: .6rem; left: .6rem; right: .6rem;
+                       transform: none; max-width: none; flex-direction: row; gap: .4rem; }
+    .barre-selection .btn { width: auto; margin: 0; padding: .45rem .7rem; }
+    .barre-selection__compte { width: 100%; text-align: center; margin: 0; }
+    .barre-outils { margin-bottom: .8rem; }
+}
