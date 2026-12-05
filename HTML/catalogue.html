@@ -20,20 +20,24 @@
     </a>
 </div>
 
-{# Onglets : ma liste / déjà vu (seulement si connecté) #}
+{# Onglets : ma liste / déjà vu (seulement si connecté), avec le bouton
+   « Sélectionner » sur la même ligne, à droite #}
 {% if current_user.is_authenticated %}
-<nav class="onglets">
-    <a href="{{ url_for('catalogue', type_=type_, vue='liste') }}" class="{{ 'actif' if vue == 'liste' }}">Ma liste</a>
-    <a href="{{ url_for('catalogue', type_=type_, vue='vus') }}" class="{{ 'actif' if vue == 'vus' }}">Déjà vu</a>
-</nav>
-{% endif %}
-
-<div class="barre-outils">
-    {% include "_colonnes.html" %}
-    {% if current_user.is_authenticated and titres %}
-        <button type="button" class="btn btn-secondaire btn-petit" id="bouton-selection">☑ Sélectionner</button>
+<div class="entete-onglets">
+    <nav class="onglets">
+        <a href="{{ url_for('catalogue', type_=type_, vue='liste') }}" class="{{ 'actif' if vue == 'liste' }}">Ma liste</a>
+        <a href="{{ url_for('catalogue', type_=type_, vue='vus') }}" class="{{ 'actif' if vue == 'vus' }}">Déjà vu</a>
+    </nav>
+    {% if titres %}
+        <button type="button" class="bouton-selection" id="bouton-selection" aria-pressed="false">
+            <span class="case-icone" aria-hidden="true"></span>
+            <span class="texte-selection">Sélectionner</span>
+        </button>
     {% endif %}
 </div>
+{% endif %}
+
+{% include "_colonnes.html" %}
 
 {# Filtres par genre #}
 <nav class="genres">
@@ -141,6 +145,7 @@
       data-message="Supprimer définitivement ces titres du catalogue ?">
     <input type="hidden" name="retour" value="{{ request.full_path }}">
     <span class="barre-selection__compte"><strong id="nb-selection">0</strong> sélectionné(s)</span>
+    <button type="button" class="btn btn-secondaire btn-petit" id="tout-selectionner">Tout sélectionner</button>
     {% if vue == 'vus' %}
         <button name="action" value="pasvu" class="btn btn-secondaire btn-petit">↺ Pas vu</button>
     {% else %}
@@ -150,7 +155,6 @@
     {% if current_user.est_admin %}
         <button name="action" value="supprimer" class="btn btn-danger btn-petit" data-confirmer>🗑 Supprimer</button>
     {% endif %}
-    <button type="button" class="lien" id="annuler-selection">Annuler</button>
 </form>
 {% endif %}
 {% endblock %}

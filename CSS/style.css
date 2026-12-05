@@ -623,9 +623,26 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 /* ==========================================================
    Actions rapides et mode sélection (catalogue)
    ========================================================== */
-.barre-outils { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
-.barre-outils .colonnes { margin: 0; }
-#bouton-selection { margin-left: auto; }
+/* Onglets + bouton « Sélectionner » sur une seule ligne */
+.entete-onglets {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    border-bottom: 1px solid var(--bordure); margin-bottom: 1.2rem;
+}
+.entete-onglets .onglets { border-bottom: none; margin-bottom: -1px; }
+.bouton-selection {
+    display: inline-flex; align-items: center; gap: .5rem;
+    background: none; border: none; color: var(--texte-doux); font: inherit; font-size: .9rem; font-weight: 600;
+    padding: .45rem .8rem; border-radius: 999px; cursor: pointer; transition: background .2s, color .2s;
+}
+.bouton-selection:hover { color: var(--texte); background: var(--fond-carte-2); }
+.case-icone {
+    width: 1rem; height: 1rem; border: 2px solid currentColor; border-radius: 4px; position: relative;
+}
+.mode-selection .bouton-selection { color: #111; background: var(--accent); }
+.mode-selection .case-icone::after {
+    content: ""; position: absolute; left: .22rem; top: .02rem; width: .3rem; height: .55rem;
+    border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
 
 /* Carte qui disparaît après un clic rapide */
 .carte-titre, .ligne { transition: opacity .3s, transform .3s; }
@@ -642,7 +659,6 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .mode-selection .carte-titre { cursor: pointer; }
 .mode-selection .carte-titre__actions { display: none; }
 .mode-selection .carte-titre:has(.case-selection:checked) { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
-.mode-selection #bouton-selection { border-color: var(--accent); color: var(--accent); }
 
 /* Barre d'actions fixée en bas de l'écran */
 .barre-selection {
@@ -669,5 +685,8 @@ input[type=file] { padding: .6rem; }
                        transform: none; max-width: none; flex-direction: row; gap: .4rem; }
     .barre-selection .btn { width: auto; margin: 0; padding: .45rem .7rem; }
     .barre-selection__compte { width: 100%; text-align: center; margin: 0; }
-    .barre-outils { margin-bottom: .8rem; }
+    .entete-onglets { gap: .4rem; }
+    .entete-onglets .onglets { flex: 1; }
+    .bouton-selection { padding: .45rem .6rem; }
+    .bouton-selection .texte-selection { display: none; }   /* sur téléphone : juste l'icône */
 }

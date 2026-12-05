@@ -102,20 +102,34 @@
         var barre = document.getElementById("form-selection");
         if (!bouton || !barre) return;
         var compteur = document.getElementById("nb-selection");
+        var toutBouton = document.getElementById("tout-selectionner");
+        function cases() {   // cases des cartes encore affichées
+            return document.querySelectorAll(".carte-titre .case-selection");
+        }
         function majCompte() {
             var n = document.querySelectorAll(".case-selection:checked").length;
             compteur.textContent = n;
+            var tout = n > 0 && n === cases().length;
+            toutBouton.textContent = tout ? "Tout désélectionner" : "Tout sélectionner";
             barre.querySelectorAll("button[name=action]").forEach(function (b) { b.disabled = n === 0; });
         }
         function basculer(actif) {
             document.body.classList.toggle("mode-selection", actif);
+            bouton.setAttribute("aria-pressed", actif);
+            bouton.querySelector(".texte-selection").textContent = actif ? "Terminer" : "Sélectionner";
             if (!actif) document.querySelectorAll(".case-selection").forEach(function (c) { c.checked = false; });
             majCompte();
         }
         bouton.addEventListener("click", function () {
             basculer(!document.body.classList.contains("mode-selection"));
         });
-        document.getElementById("annuler-selection").addEventListener("click", function () { basculer(false); });
+        // Tout sélectionner / tout désélectionner
+        toutBouton.addEventListener("click", function () {
+            var liste = cases();
+            var toutCoche = Array.prototype.every.call(liste, function (c) { return c.checked; });
+            liste.forEach(function (c) { c.checked = !toutCoche; });
+            majCompte();
+        });
         // En mode sélection, un clic sur la carte coche / décoche au lieu d'ouvrir la fiche
         document.querySelectorAll(".carte-titre").forEach(function (carte) {
             var caseCocher = carte.querySelector(".case-selection");
