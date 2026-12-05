@@ -16,7 +16,8 @@
     {# Affiche : celle de la base, sinon celle trouvée sur TMDB, sinon la grande lettre #}
     {% set affiche = titre.affiche or (infos.affiche if infos) %}
     {% if affiche %}
-        <img src="{{ affiche }}" alt="Affiche de {{ titre.titre }}" class="fiche__affiche">
+        <img src="{{ affiche }}" alt="Affiche de {{ titre.titre }}" class="fiche__affiche"
+             style="view-transition-name: affiche-{{ titre.id }}">
     {% else %}
         <div class="fiche__affiche affiche-vide">{{ titre.titre[0] }}</div>
     {% endif %}

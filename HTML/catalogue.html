@@ -25,6 +25,8 @@
 </nav>
 {% endif %}
 
+{% include "_colonnes.html" %}
+
 {# Filtres par genre #}
 <nav class="genres">
     <a href="{{ url_for('catalogue', type_=type_, vue=vue) }}" class="puce {{ 'actif' if not genre_actif }}">Tous</a>
@@ -42,7 +44,8 @@
                 {# Toute la carte (affiche + titre) mène à la fiche détaillée #}
                 <a href="{{ url_for('detail', id=t.id) }}" class="carte-titre__lien">
                     {% if t.affiche %}
-                        <img src="{{ t.affiche }}" alt="Affiche de {{ t.titre }}" class="affiche" loading="lazy">
+                        <img src="{{ t.affiche }}" alt="Affiche de {{ t.titre }}" class="affiche" loading="lazy"
+                             style="view-transition-name: affiche-{{ t.id }}">
                     {% else %}
                         <div class="affiche affiche-vide">{{ t.titre[0] }}</div>
                     {% endif %}

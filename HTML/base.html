@@ -24,12 +24,17 @@
 <body>
     <header class="entete">
         <a href="{{ url_for('accueil') }}" class="logo">Ce Soir <span>On Regarde</span></a>
-        <nav class="menu">
+        {# Bouton ☰ : visible seulement sur téléphone, il ouvre / ferme le menu #}
+        <button class="burger" type="button" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="menu-principal">
+            <span></span><span></span><span></span>
+        </button>
+        <nav class="menu" id="menu-principal">
             <a href="{{ url_for('catalogue', type_='film') }}" class="{{ 'actif' if type_ == 'film' and not page }}">Films</a>
             <a href="{{ url_for('catalogue', type_='serie') }}" class="{{ 'actif' if type_ == 'serie' and not page }}">Séries</a>
             <a href="{{ url_for('recherche') }}" class="{{ 'actif' if page == 'recherche' }}">Rechercher</a>
             {% if current_user.is_authenticated %}
                 {# Menu d'un utilisateur connecté #}
+                <a href="{{ url_for('soiree') }}" class="{{ 'actif' if page == 'soiree' }}">Soirée</a>
                 <a href="{{ url_for('historique') }}" class="{{ 'actif' if page == 'historique' }}">Historique</a>
                 <a href="{{ url_for('amis') }}" class="{{ 'actif' if page == 'amis' }}">Amis{% if nb_demandes() %} <span class="pastille">{{ nb_demandes() }}</span>{% endif %}</a>
                 <form method="post" action="{{ url_for('deconnexion') }}" class="form-menu">
@@ -59,6 +64,37 @@
     </footer>
 
     <script>
+    /* Menu déroulant sur téléphone : le bouton ☰ ajoute / retire la classe « ouvert » */
+    (function () {
+        var bouton = document.querySelector(".burger");
+        var menu = document.getElementById("menu-principal");
+        if (!bouton) return;
+        bouton.addEventListener("click", function () {
+            var ouvert = menu.classList.toggle("ouvert");
+            bouton.classList.toggle("ouvert", ouvert);
+            bouton.setAttribute("aria-expanded", ouvert ? "true" : "false");
+        });
+    })();
+
+    /* Nombre de colonnes sur téléphone (1, 2 ou 3), mémorisé dans le navigateur */
+    (function () {
+        var racine = document.documentElement;
+        var choix = "2";
+        try { choix = localStorage.getItem("colonnes") || "2"; } catch (e) {}
+        racine.setAttribute("data-colonnes", choix);
+        document.querySelectorAll(".colonnes button").forEach(function (b) {
+            b.classList.toggle("actif", b.dataset.n === choix);
+            b.addEventListener("click", function () {
+                choix = b.dataset.n;
+                racine.setAttribute("data-colonnes", choix);
+                try { localStorage.setItem("colonnes", choix); } catch (e) {}
+                document.querySelectorAll(".colonnes button").forEach(function (x) {
+                    x.classList.toggle("actif", x.dataset.n === choix);
+                });
+            });
+        });
+    })();
+
     /* Autocomplétion : propose des titres TMDB pendant la frappe.
        data-autocomplete="soumettre" -> cliquer lance la recherche
        data-autocomplete="remplir"   -> cliquer remplit le formulaire d'ajout */

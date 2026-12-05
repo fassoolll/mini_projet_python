@@ -28,6 +28,7 @@
 
 {# Résultats TMDB, affichés seulement si une recherche a été faite #}
 {% if q %}
+    {% include "_colonnes.html" %}
     <section class="grille">
         {% for r in resultats %}
             <article class="carte-titre">

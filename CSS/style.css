@@ -249,7 +249,7 @@ h3 { font-size: 1rem; font-weight: 600; }
 
 .carte-titre__infos { padding: .8rem .9rem .4rem; flex: 1; }
 .carte-titre__infos p { color: var(--texte-doux); font-size: .8rem; margin-top: .3rem; }
-.carte-titre__actions { display: flex; justify-content: space-between; padding: 0 .9rem .7rem; }
+.carte-titre__actions { display: flex; justify-content: space-between; gap: .8rem; padding: 0 .9rem .7rem; }
 
 .badge {
     display: inline-block;
@@ -497,3 +497,125 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .btn-petit { padding: .4rem .9rem; font-size: .85rem; }
 .fiche__amis { color: var(--accent); margin-bottom: 1rem; font-weight: 500; }
 .panneau .btn + .btn { margin-left: .4rem; }
+
+/* ==========================================================
+   Transitions entre les pages (View Transitions API)
+   Le navigateur garde l'ancienne page affichée pendant qu'il charge la
+   nouvelle, puis fait un fondu entre les deux : plus d'écran blanc.
+   Navigateurs récents (Chrome, Edge, Safari) ; les autres chargent
+   simplement la page comme avant.
+   ========================================================== */
+@view-transition { navigation: auto; }
+
+/* L'en-tête ne bouge pas d'une page à l'autre */
+.entete { view-transition-name: entete; }
+
+/* Le contenu : l'ancien s'efface vers le haut, le nouveau arrive par le bas */
+::view-transition-old(root) { animation: 150ms ease-in both page-sortie; }
+::view-transition-new(root) { animation: 280ms ease-out both page-entree; }
+
+@keyframes page-sortie { to   { opacity: 0; transform: translateY(-8px); } }
+@keyframes page-entree { from { opacity: 0; transform: translateY(10px); } }
+
+/* L'affiche « s'envole » de la carte du catalogue vers la fiche détaillée */
+::view-transition-group(*) { animation-duration: 320ms; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+
+/* Accessibilité : pas d'animation si l'utilisateur les a désactivées */
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) { animation: none !important; }
+}
+
+/* ==========================================================
+   Soirée (soiree.html)
+   ========================================================== */
+.tirage-soiree {
+    display: grid; grid-template-columns: 180px 1fr; gap: 1.5rem; align-items: center;
+    background: var(--fond-carte); border: 1px solid var(--accent); border-radius: var(--rayon);
+    padding: 1.2rem; margin-bottom: 2rem; animation: apparition .5s ease-out;
+}
+.tirage-soiree__affiche { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; font-size: 3rem; }
+.tirage-soiree h2 { font-size: clamp(2rem, 5vw, 3.2rem); margin-bottom: .3rem; }
+.tirage-soiree .boutons { margin-top: 1rem; }
+.case { display: flex; align-items: center; gap: .6rem; color: var(--texte) !important; font-size: .95rem !important; cursor: pointer; }
+.case input { width: auto; accent-color: var(--accent); }
+.compteur { margin: 0 0 1rem; }
+
+/* ==========================================================
+   Sélecteur de colonnes (téléphone uniquement)
+   ========================================================== */
+.colonnes { display: none; align-items: center; gap: .4rem; margin: -.5rem 0 1rem; color: var(--texte-doux); font-size: .85rem; }
+.colonnes span { margin-right: .3rem; }
+.colonnes button {
+    display: inline-flex; gap: 2px; align-items: center; justify-content: center;
+    width: 40px; height: 32px; border-radius: 8px; cursor: pointer;
+    background: var(--fond-carte); border: 1px solid var(--bordure);
+}
+.colonnes button i { display: block; width: 6px; height: 14px; border-radius: 2px; background: var(--texte-doux); }
+.colonnes button.actif { border-color: var(--accent); }
+.colonnes button.actif i { background: var(--accent); }
+
+/* ==========================================================
+   Bouton menu ☰ (caché sur ordinateur)
+   ========================================================== */
+.burger {
+    display: none; flex-direction: column; justify-content: center; gap: 5px;
+    width: 44px; height: 44px; padding: 10px; border-radius: 10px; cursor: pointer;
+    background: var(--fond-carte); border: 1px solid var(--bordure);
+}
+.burger span { display: block; height: 2px; border-radius: 2px; background: var(--texte); transition: transform .25s, opacity .2s; }
+.burger.ouvert span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.burger.ouvert span:nth-child(2) { opacity: 0; }
+.burger.ouvert span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+/* ==========================================================
+   Téléphone (écran de moins de 700 px)
+   ========================================================== */
+@media (max-width: 700px) {
+    .contenu { padding: 1.5rem 1rem; }
+
+    /* En-tête : logo à gauche, bouton ☰ à droite, menu déroulant en dessous */
+    .entete { flex-direction: row; flex-wrap: wrap; padding: .8rem 1rem; }
+    .logo { font-size: 1.5rem; }
+    .burger { display: flex; }
+    .menu {
+        display: flex; flex-direction: column; align-items: stretch; gap: .3rem;
+        width: 100%; max-height: 0; overflow: hidden; opacity: 0;
+        transition: max-height .35s ease, opacity .25s ease, padding .35s ease;
+    }
+    .menu.ouvert { max-height: 520px; opacity: 1; padding: .6rem 0 .3rem; }
+    .menu a, .menu .lien-menu { width: 100%; text-align: left; padding: .8rem 1rem; border-radius: 10px; font-size: 1.05rem; }
+    .menu .form-menu { display: block; }
+
+    /* Grilles : nombre de colonnes choisi avec les boutons */
+    .colonnes { display: flex; }
+    .grille { gap: .8rem; }
+    html[data-colonnes="1"] .grille { grid-template-columns: 1fr; }
+    html[data-colonnes="2"] .grille { grid-template-columns: repeat(2, 1fr); }
+    html[data-colonnes="3"] .grille { grid-template-columns: repeat(3, 1fr); }
+    html[data-colonnes="3"] .carte-titre__infos h3 { font-size: .8rem; }
+    html[data-colonnes="3"] .carte-titre__infos p,
+    html[data-colonnes="3"] .carte-titre__actions { font-size: .7rem; }
+    /* 1 colonne : affiche à gauche, texte et boutons à droite */
+    html[data-colonnes="1"] .carte-titre { position: relative; min-height: 165px; }
+    html[data-colonnes="1"] .carte-titre__lien { flex-direction: row; }
+    html[data-colonnes="1"] .affiche { width: 110px; flex-shrink: 0; }
+    html[data-colonnes="1"] .carte-titre__infos { padding: .9rem 1rem 2.6rem; }
+    html[data-colonnes="1"] .carte-titre__actions {
+        position: absolute; left: 110px; right: 0; bottom: 0; padding: .7rem 1rem;
+        justify-content: flex-start; gap: 1.4rem;
+    }
+    /* 3 colonnes : boutons l'un sous l'autre */
+    html[data-colonnes="3"] .carte-titre__actions { flex-direction: column; gap: .2rem; padding: 0 .6rem .6rem; }
+    html[data-colonnes="3"] .carte-titre__infos { padding: .6rem .6rem .3rem; }
+
+    /* Titres de page et filtres plus compacts */
+    .titre-page { gap: .8rem; }
+    .titre-page .btn-grand { width: 100%; }
+    .genres { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .4rem; margin-bottom: 1.2rem; scrollbar-width: none; }
+    .genres .puce { white-space: nowrap; }
+    .onglets a { flex: 1; text-align: center; }
+    .tirage-soiree { grid-template-columns: 110px 1fr; gap: 1rem; }
+    .mise-en-page--soiree .panneau { order: -1; }
+}

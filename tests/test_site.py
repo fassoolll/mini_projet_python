@@ -196,3 +196,64 @@ def test_formulaire_venant_d_un_autre_site_refuse(client):
     connecter(client, "fazul")
     reponse = client.post("/vu/1", headers={"Origin": "https://site-pirate.example"})
     assert reponse.status_code == 403
+
+
+# ---------- Soirée ----------
+
+def ids_de(*pseudos):
+    with m.app.app_context():
+        return [m.Utilisateur.query.filter_by(pseudo=p).first().id for p in pseudos]
+
+
+def mettre_dans_liste(pseudo, titre_id):
+    with m.app.app_context():
+        uid = ids_de(pseudo)[0]
+        m.db.session.add(m.Envie(utilisateur_id=uid, titre_id=titre_id))
+        m.db.session.commit()
+
+
+def test_soiree_titres_que_tout_le_monde_veut(client):
+    demande_puis_acceptation(client)                 # fazul et lucas amis, lucas connecté
+    client.post("/deconnexion")
+    connecter(client, "fazul")
+    (id_lucas,) = ids_de("lucas")
+    # fazul a Scream dans sa liste, lucas non : pas de titre commun
+    page = client.get(f"/soiree?p={id_lucas}&mode=tous").text
+    assert "Aucun titre en commun" in page
+    # Mode « au moins une personne » : Scream apparaît
+    assert "Scream" in client.get(f"/soiree?p={id_lucas}&mode=un").text
+    # lucas l'ajoute aussi : il devient commun
+    mettre_dans_liste("lucas", 1)
+    assert "Scream" in client.get(f"/soiree?p={id_lucas}&mode=tous").text
+
+
+def test_soiree_exclut_ce_qu_un_present_a_vu(client):
+    demande_puis_acceptation(client)                 # lucas connecté
+    client.post("/ma-liste/ajouter/1")
+    client.post("/vu/1")                             # lucas a vu Scream
+    client.post("/deconnexion")
+    connecter(client, "fazul")
+    (id_lucas,) = ids_de("lucas")
+    assert "Scream" in client.get("/soiree?mode=un").text            # fazul seul : proposé
+    assert "Scream" not in client.get(f"/soiree?p={id_lucas}&mode=un").text   # avec lucas : non
+
+
+def test_soiree_tirage_et_on_le_regarde(client):
+    demande_puis_acceptation(client)
+    mettre_dans_liste("lucas", 1)
+    client.post("/deconnexion")
+    connecter(client, "fazul")
+    (id_lucas,) = ids_de("lucas")
+    assert "Ce soir, on regarde" in client.get(f"/soiree?p={id_lucas}&tirer=1").text
+    client.post("/soiree/vu/1", data={"p": [str(id_lucas)], "mode": "tous"})
+    with m.app.app_context():
+        assert m.Visionnage.query.filter_by(titre_id=1).count() == 2   # fazul ET lucas
+        assert m.Envie.query.filter_by(titre_id=1).count() == 0        # sorti des deux listes
+
+
+def test_soiree_ignore_les_non_amis(client):
+    connecter(client, "fazul")
+    (id_emma,) = ids_de("emma")                      # emma n'est pas amie avec fazul
+    client.post("/soiree/vu/1", data={"p": [str(id_emma)]})
+    with m.app.app_context():
+        assert m.Visionnage.query.filter_by(utilisateur_id=id_emma).count() == 0

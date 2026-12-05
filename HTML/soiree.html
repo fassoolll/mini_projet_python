@@ -1,0 +1,124 @@
+{# =====================================================================
+   PAGE SOIRÉE : soiree.html  —  adresse : /soiree
+   On coche les amis présents ce soir. Le site affiche les titres que
+   tout le monde veut voir (ou au moins un, selon le mode), qu'aucun
+   présent n'a déjà vus. On filtre par genre puis on tire au sort.
+   Variables reçues (route soiree) : amis, presents, ids_presents, mode,
+   type_, genre, genres, titres, tire
+   ===================================================================== #}
+{% extends "base.html" %}
+
+{% block titre_page %}Soirée · Ce Soir On Regarde{% endblock %}
+
+{% block contenu %}
+{# Paramètres communs à tous les liens de la page (présents, mode, type) #}
+{% set params = {'p': ids_presents[1:], 'mode': mode, 'type_': type_} %}
+
+<div class="titre-page">
+    <h1>Soirée</h1>
+    <a href="{{ url_for('soiree', tirer=1, genre=genre, **params) }}" class="btn btn-principal btn-grand">🎲 Tirer au sort{% if genre %} · {{ genre }}{% endif %}</a>
+</div>
+
+{# Résultat du tirage #}
+{% if tire %}
+<section class="tirage-soiree">
+    {% if tire.affiche %}
+        <img src="{{ tire.affiche }}" alt="Affiche de {{ tire.titre }}" class="tirage-soiree__affiche">
+    {% else %}
+        <div class="tirage-soiree__affiche affiche-vide">{{ tire.titre[0] }}</div>
+    {% endif %}
+    <div>
+        <p class="surtitre">Ce soir, on regarde…</p>
+        <h2>{{ tire.titre }}</h2>
+        <p class="astuce">{{ tire.annee or '' }} · {{ tire.genre }}</p>
+        <div class="boutons">
+            <form method="post" action="{{ url_for('soiree_vu', id=tire.id) }}">
+                {% for u in presents[1:] %}<input type="hidden" name="p" value="{{ u.id }}">{% endfor %}
+                <input type="hidden" name="mode" value="{{ mode }}">
+                <button class="btn btn-principal">✓ On le regarde</button>
+            </form>
+            <a href="{{ url_for('soiree', tirer=1, genre=genre, **params) }}" class="btn btn-secondaire">🎲 Relancer</a>
+            <a href="{{ url_for('detail', id=tire.id) }}" class="btn btn-secondaire">ℹ Infos</a>
+        </div>
+        <p class="astuce">« On le regarde » l'ajoute à l'historique de toutes les personnes présentes.</p>
+    </div>
+</section>
+{% endif %}
+
+<div class="mise-en-page mise-en-page--soiree">
+    <div>
+        {# Filtres par genre (seulement ceux disponibles ce soir) #}
+        {% if genres %}
+        <nav class="genres">
+            <a href="{{ url_for('soiree', **params) }}" class="puce {{ 'actif' if not genre }}">Tous</a>
+            {% for g_ in genres %}
+                <a href="{{ url_for('soiree', genre=g_, **params) }}" class="puce {{ 'actif' if g_ == genre }}">{{ g_ }}</a>
+            {% endfor %}
+        </nav>
+        {% endif %}
+
+        {% include "_colonnes.html" %}
+
+        <p class="astuce compteur">{{ titres | length }} {{ 'film' if type_ == 'film' else 'série' }}{{ 's' if titres | length > 1 }}
+           {{ 'que tout le monde veut voir' if mode == 'tous' else "qu'au moins une personne veut voir" }}, jamais vu{{ 's' if titres | length > 1 }} par le groupe</p>
+
+        <section class="grille">
+            {% for t in titres %}
+                <article class="carte-titre">
+                    <a href="{{ url_for('detail', id=t.id) }}" class="carte-titre__lien">
+                        {% if t.affiche %}
+                            <img src="{{ t.affiche }}" alt="Affiche de {{ t.titre }}" class="affiche" loading="lazy"
+                                 style="view-transition-name: affiche-{{ t.id }}">
+                        {% else %}
+                            <div class="affiche affiche-vide">{{ t.titre[0] }}</div>
+                        {% endif %}
+                        <div class="carte-titre__infos">
+                            <h3>{{ t.titre }}</h3>
+                            <p>{{ t.annee or '' }} · <span class="badge">{{ t.genre }}</span></p>
+                        </div>
+                    </a>
+                </article>
+            {% else %}
+                <p class="vide">
+                    {% if mode == 'tous' and presents | length > 1 %}
+                        Aucun titre en commun dans vos listes. Essayez le mode « Au moins une personne »,
+                        ou ajoutez des titres à vos listes.
+                    {% else %}
+                        Rien à proposer pour l'instant : ajoutez des titres à vos listes.
+                    {% endif %}
+                </p>
+            {% endfor %}
+        </section>
+    </div>
+
+    {# Réglages de la soirée : qui est là, mode, films ou séries #}
+    <aside class="panneau">
+        <h2>Qui est là ?</h2>
+        <form method="get" action="{{ url_for('soiree') }}" class="formulaire">
+            <label class="case"><input type="checkbox" checked disabled> {{ current_user.pseudo }} (toi)</label>
+            {% for a in amis %}
+                <label class="case">
+                    <input type="checkbox" name="p" value="{{ a.id }}" {{ 'checked' if a.id in ids_presents }}>
+                    {{ a.pseudo }}
+                </label>
+            {% else %}
+                <p class="astuce">Ajoute des <a href="{{ url_for('amis') }}">amis</a> pour faire une soirée à plusieurs.</p>
+            {% endfor %}
+
+            <label for="mode">Proposer les titres que…</label>
+            <select id="mode" name="mode">
+                <option value="tous" {{ 'selected' if mode == 'tous' }}>tout le monde veut voir</option>
+                <option value="un" {{ 'selected' if mode == 'un' }}>au moins une personne veut voir</option>
+            </select>
+
+            <label for="type_">Ce soir</label>
+            <select id="type_" name="type_">
+                <option value="film" {{ 'selected' if type_ == 'film' }}>Films</option>
+                <option value="serie" {{ 'selected' if type_ == 'serie' }}>Séries</option>
+            </select>
+
+            <button class="btn btn-principal">Mettre à jour</button>
+        </form>
+    </aside>
+</div>
+{% endblock %}

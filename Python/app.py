@@ -22,6 +22,8 @@
 #        /vu/<id>                marquer_vu     (action : ajoute à l'historique)
 #        /remettre/<id>          remettre       (action : retire de l'historique)
 #        /supprimer/<id>         supprimer      (action, administrateur)
+#        /soiree                 soiree         -> soiree.html (films de tout le groupe)
+#        /soiree/vu/<id>         soiree_vu      (action : historique de tous les présents)
 #        /historique             historique     -> historique.html
 #        /amis                   amis           -> amis.html
 #        /amis/...               demander / accepter / refuser (actions)
@@ -44,6 +46,7 @@ import os                       # chemins de fichiers et variables d'environneme
 import csv                      # lecture des fichiers CSV (remplissage automatique)
 import hmac                     # comparaison sûre du code d'invitation
 import re                       # vérification du format des pseudos
+import random                   # tirage au sort de la soirée
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -759,6 +762,95 @@ def supprimer(id):
     db.session.commit()
     flash(f"« {titre.titre} » supprimé du catalogue.", "succes")
     return redirect(url_for("catalogue", type_=titre.type, vue="tout"))
+
+
+# ---------------------------------------------------------------------
+#  FONCTION participants_soiree(ids_demandes)
+#  Transforme les id cochés dans le formulaire en liste d'utilisateurs,
+#  en ne gardant QUE moi et mes amis (on ne peut pas inviter un inconnu
+#  en modifiant l'adresse). Moi, je suis toujours présent.
+# ---------------------------------------------------------------------
+def participants_soiree(ids_demandes):
+    amis = {a.id: a for a in amis_de(current_user)}
+    presents = [current_user]
+    for i in ids_demandes:
+        if i in amis and amis[i] not in presents:
+            presents.append(amis[i])
+    return presents
+
+
+def lire_ids(valeurs):
+    """Convertit une liste de textes ("4", "7") en entiers, en ignorant le reste."""
+    return [int(v) for v in valeurs if str(v).isdigit()]
+
+
+# ---------------------------------------------------------------------
+#  PAGE  /soiree  -> soiree.html
+#  Le catalogue commun du groupe présent ce soir :
+#   - mode « tous » : les titres que TOUS les présents ont dans leur liste
+#   - mode « un »   : les titres qu'AU MOINS UN des présents a dans sa liste
+#  …et qu'AUCUN des présents n'a déjà vus. Puis filtre par genre et tirage.
+# ---------------------------------------------------------------------
+@app.route("/soiree")
+@login_required
+def soiree():
+    presents = participants_soiree(lire_ids(request.args.getlist("p")))
+    ids = [u.id for u in presents]
+    mode = request.args.get("mode", "tous")
+    if mode not in ("tous", "un"):
+        mode = "tous"
+    type_ = request.args.get("type_", "film")
+    if type_ not in ("film", "serie"):
+        type_ = "film"
+    genre = request.args.get("genre")
+
+    # Sous-requête : les titres présents dans les listes des participants
+    envies = db.session.query(Envie.titre_id).filter(Envie.utilisateur_id.in_(ids))
+    if mode == "tous":
+        # GROUP BY + HAVING : on garde un titre seulement si le nombre de
+        # participants DIFFÉRENTS qui l'ont dans leur liste = nombre de présents
+        envies = (envies.group_by(Envie.titre_id)
+                  .having(db.func.count(db.distinct(Envie.utilisateur_id)) == len(ids)))
+
+    # NOT EXISTS : aucun des présents ne l'a déjà vu
+    deja_vu = db.exists().where(Visionnage.titre_id == Titre.id,
+                                Visionnage.utilisateur_id.in_(ids))
+
+    requete = Titre.query.filter(Titre.type == type_, Titre.id.in_(envies), ~deja_vu)
+    catalogue_groupe = requete.order_by(Titre.titre).all()
+
+    # Les genres disponibles ce soir (avant le filtre), pour les boutons
+    genres = sorted({t.genre for t in catalogue_groupe})
+    titres = [t for t in catalogue_groupe if not genre or t.genre == genre]
+
+    # Tirage au sort parmi les titres affichés
+    tire = random.choice(titres) if request.args.get("tirer") and titres else None
+
+    return render_template("soiree.html", amis=amis_de(current_user), presents=presents,
+                           ids_presents=ids, mode=mode, type_=type_, genre=genre,
+                           genres=genres, titres=titres, tire=tire, page="soiree")
+
+
+# ---------------------------------------------------------------------
+#  ACTION  POST /soiree/vu/<id>
+#  « On le regarde » : le titre entre dans l'historique de TOUS les
+#  présents et sort de leurs listes. Il ne sera plus proposé au groupe.
+# ---------------------------------------------------------------------
+@app.route("/soiree/vu/<int:id>", methods=["POST"])
+@login_required
+def soiree_vu(id):
+    titre = db.get_or_404(Titre, id)
+    presents = participants_soiree(lire_ids(request.form.getlist("p")))
+    for u in presents:
+        if titre.id not in ids_vus(u):
+            db.session.add(Visionnage(utilisateur_id=u.id, titre_id=titre.id))
+        Envie.query.filter_by(utilisateur_id=u.id, titre_id=titre.id).delete()
+    db.session.commit()
+    noms = ", ".join(u.pseudo for u in presents)
+    flash(f"Bonne soirée ! « {titre.titre} » ajouté à l'historique de : {noms}.", "succes")
+    return redirect(url_for("soiree", p=[u.id for u in presents[1:]],
+                            mode=request.form.get("mode", "tous"),
+                            type_=titre.type))
 
 
 # ---------------------------------------------------------------------
